@@ -1,8 +1,9 @@
-"""ContextBuilder v1 (H3.2): ensambla el contexto del LLM desde el plano estructural.
+"""ContextBuilder (H3.3): ensambla el contexto del LLM.
 
-Sin snapshot, sin resumen rodante (H3.3/P10): solo lectura — biblia de la serie,
-loglines de capítulos anteriores y logline del capítulo objetivo. Solo lectura:
-nunca muta la base de datos ni llama al LLM.
+v2: biblia + loglines de capítulos anteriores + logline del capítulo propio +
+resumen rodante disponible (temporada actual, o final de la anterior si esta
+aún no tiene) + snapshot más reciente de la serie + fichas de personajes.
+Solo lectura: nunca muta la base de datos ni llama al LLM.
 """
 
 from sqlalchemy import select
@@ -11,11 +12,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.chapter import Chapter
 from app.models.season import Season
 from app.models.series import Series
+from app.repositories.character_repository import CharacterRepository
+from app.repositories.location_repository import LocationRepository
+from app.repositories.world_state_repository import WorldStateRepository
 
 
 class ContextBuilder:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
+        self.character_repo = CharacterRepository(db)
+        self.location_repo = LocationRepository(db)
+        self.world_state_repo = WorldStateRepository(db)
 
     async def build_chapter_context(self, chapter_id: int) -> dict:
         chapter = await self.db.get(Chapter, chapter_id)
@@ -39,6 +46,26 @@ class ContextBuilder:
             }
             for ch in previous_rows
         ]
+        characters = [
+            {"name": c.name, "description": c.description}
+            for c in await self.character_repo.list_by_series(series.id)
+        ]
+        locations = [l.name for l in await self.location_repo.list_by_series(series.id)]
+        rolling = await self.world_state_repo.get_rolling_summary(season.id)
+        if rolling is None:
+            previous_season = await self.db.scalar(
+                select(Season).where(
+                    Season.series_id == series.id,
+                    Season.number < season.number,
+                )
+            )
+            if previous_season is not None:
+                rolling = await self.world_state_repo.get_rolling_summary(
+                    previous_season.id
+                )
+        latest_snapshot = await self.world_state_repo.get_latest_snapshot_for_series(
+            series.id
+        )
         return {
             "series_name": series.name,
             "bible": series.bible,
@@ -47,4 +74,8 @@ class ContextBuilder:
             "chapter_number": chapter.number,
             "chapter_logline": chapter.logline,
             "previous_chapters": previous,
+            "characters": characters,
+            "locations": locations,
+            "rolling_summary": rolling.summary if rolling else None,
+            "latest_snapshot": latest_snapshot.payload if latest_snapshot else None,
         }

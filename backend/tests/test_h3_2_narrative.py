@@ -74,12 +74,17 @@ class FakeProvider(BaseAIProvider):
         self.structure = structure
         self.error = error
         self.last_prompt = None
+        self.last_summary_prompt = None
 
     async def generate_chapter_structure(self, prompt):
         self.last_prompt = prompt
         if self.error is not None:
             raise self.error
         return self.structure
+
+    async def generate_rolling_summary(self, prompt):
+        self.last_summary_prompt = prompt
+        return "Resumen simulado de la historia acumulada hasta ahora."
 
 
 # ---------- Parser / validador CHAPTER_SCHEMA ----------
@@ -297,8 +302,8 @@ def test_develop_chapter_persists_and_transitions(fresh):
             chapter_id = await _seed_series_season_chapter(session)
             provider = FakeProvider(structure=structure_from_payload())
             service = ChapterService(session, provider)
-            chapter = await service.develop_chapter(chapter_id)
-            assert chapter.narrative_status == "narrative_complete"
+            result = await service.develop_chapter(chapter_id)
+            assert result.chapter.narrative_status == "narrative_complete"
             scenes = await SceneRepository(session).list_by_chapter(chapter_id)
             assert [s.number for s in scenes] == [1, 2, 3, 4]
             beats = await BeatRepository(session).list_by_scene(scenes[0].id)
@@ -344,8 +349,8 @@ def test_approve_narrative_full_chapter(fresh):
             chapter_id = await _seed_series_season_chapter(session)
             service = ChapterService(session, FakeProvider(structure=structure_from_payload()))
             await service.develop_chapter(chapter_id)
-            chapter = await service.approve_narrative(chapter_id)
-            assert chapter.narrative_status == "narrative_approved"
+            result = await service.approve_narrative(chapter_id)
+            assert result.chapter.narrative_status == "narrative_approved"
     run(body())
 
 

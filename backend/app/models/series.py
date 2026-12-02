@@ -8,6 +8,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base
 
 if TYPE_CHECKING:
+    from app.models.character import Character
+    from app.models.location import Location
     from app.models.season import Season
 
 
@@ -35,5 +37,11 @@ class Series(Base):
     )
 
     seasons: Mapped[list["Season"]] = relationship(
+        back_populates="series", lazy="selectin", passive_deletes="all"
+    )
+    characters: Mapped[list["Character"]] = relationship(
+        back_populates="series", lazy="selectin", passive_deletes="all"
+    )
+    locations: Mapped[list["Location"]] = relationship(
         back_populates="series", lazy="selectin", passive_deletes="all"
     )

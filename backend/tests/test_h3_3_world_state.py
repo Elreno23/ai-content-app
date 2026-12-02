@@ -1,0 +1,292 @@
+import asyncio
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
+from app.core.exceptions import LLMResponseError
+from app.models.chapter import Chapter
+from app.models.character import Character
+from app.models.location import Location
+from app.models.rolling_summary import RollingSummary
+from app.models.season import Season
+from app.models.series import Series
+from app.repositories.character_repository import CharacterRepository
+from app.repositories.event_repository import EventRepository
+from app.repositories.location_repository import LocationRepository
+from app.repositories.relationship_repository import RelationshipRepository
+from app.repositories.world_state_repository import WorldStateRepository
+from app.schemas.parsers.chapter_parser import ChapterOutput
+from app.services.narrative.chapter_service import ChapterService
+from app.services.narrative.context_builder import ContextBuilder
+from app.services.narrative.world_state_service import WorldStateService
+
+from tests.test_h3_1_structure import (  # noqa: F401
+    fresh,
+    make_session_maker,
+    run,
+    test_db_url,
+)
+from tests.test_h3_2_narrative import _seed_series_season_chapter, valid_chapter_payload
+
+
+def payload_with_events() -> dict:
+    payload = valid_chapter_payload()
+    payload["chapter"]["events"] = [
+        {
+            "type": "CHARACTER_ARRIVES",
+            "description": "Andres llega a la casa de Juan con una maleta llena de papeles.",
+            "characters": ["Juan", "Andres"],
+            "location": "Sala",
+        },
+        {
+            "type": "OFFER_MADE",
+            "description": "Andres presenta la oferta de negocio a Juan sobre la mesa.",
+            "characters": ["Andres"],
+            "location": "Sala",
+        },
+        {
+            "type": "CHARACTER_ARRIVES",
+            "description": "Un personaje que no existe aparece de la nada en la escena.",
+            "characters": ["PersonajeInexistente"],
+            "location": "Sala",
+        },
+    ]
+    return payload
+
+
+def structure_with_events():
+    return ChapterOutput.model_validate(payload_with_events()).chapter
+
+
+class FakeProvider:
+    def __init__(self, structure=None, error=None):
+        self.structure = structure
+        self.error = error
+        self.last_summary_prompt = None
+
+    async def generate_chapter_structure(self, prompt):
+        if self.error is not None:
+            raise self.error
+        return self.structure
+
+    async def generate_rolling_summary(self, prompt):
+        self.last_summary_prompt = prompt
+        return "Resumen simulado de la historia acumulada hasta ahora."
+
+
+async def _seed_full_world(session) -> tuple[int, int]:
+    """Serie + temporada + capítulo + personajes Juan/Andres + ubicación Sala.
+
+    Retorna (chapter_id, season_id).
+    """
+    series = Series(name="S", bible={"tone": "drama"})
+    session.add(series)
+    await session.flush()
+    season = Season(series_id=series.id, number=1)
+    session.add(season)
+    await session.flush()
+    chapter = Chapter(season_id=season.id, number=1, logline="Logline del cap 1")
+    session.add(chapter)
+    await session.flush()
+    for name in ("Juan", "Andres"):
+        session.add(Character(series_id=series.id, name=name, description=f"{name} desc."))
+    session.add(Location(series_id=series.id, name="Sala", description="Salon de la casa."))
+    await session.commit()
+    return chapter.id, season.id
+
+
+# ---------- Repos del plano 2 ----------
+
+
+def test_character_and_location_unique_per_series(fresh):
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            characters = CharacterRepository(session)
+            locations = LocationRepository(session)
+            series = Series(name="S")
+            session.add(series)
+            await session.flush()
+            await characters.create(series.id, "Juan")
+            await locations.create(series.id, "Sala")
+            await session.commit()
+            series_id = series.id
+        # duplicados (case-insensitive) violan el índice único funcional
+        async with make_session_maker(fresh)() as session:
+            characters = CharacterRepository(session)
+            locations = LocationRepository(session)
+            with pytest.raises(IntegrityError):
+                await characters.create(series_id, "juan")
+            await session.rollback()
+            with pytest.raises(IntegrityError):
+                await locations.create(series_id, "sala")
+            await session.rollback()
+            assert (await characters.find_by_name(series_id, "JUAN")).name == "Juan"
+    run(body())
+
+
+def test_relationship_ordered_and_unique(fresh):
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            series = Series(name="S")
+            session.add(series)
+            await session.flush()
+            characters = CharacterRepository(session)
+            c1 = await characters.create(series.id, "Juan")
+            c2 = await characters.create(series.id, "Andres")
+            rels = RelationshipRepository(session)
+            rel = await rels.create(series.id, c2.id, c1.id, "hermanos", "tenso")
+            assert rel.character_a_id == min(c1.id, c2.id)
+            with pytest.raises(IntegrityError):
+                await rels.create(series.id, c1.id, c2.id, "hermanos", "tenso")
+            await session.rollback()
+    run(body())
+
+
+# ---------- propose_validate (P2/P3/P9) ----------
+
+
+def test_persist_events_partial_rejection(fresh):
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            chapter_id, season_id = await _seed_full_world(session)
+            chapter = await session.get(Chapter, chapter_id)
+            season = await session.get(Season, season_id)
+            service = WorldStateService(session, FakeProvider())
+            result = await service.persist_events(
+                chapter, season.series_id, structure_with_events().events
+            )
+            assert len(result.events) == 2
+            assert len(result.rejected) == 1
+            assert result.rejected[0].reasons == [
+                "personaje inexistente: 'PersonajeInexistente'"
+            ]
+            data = result.to_dict()
+            assert data["persisted"][0]["characters"] == ["Juan", "Andres"]
+            assert data["persisted"][0]["location"] == "Sala"
+
+
+def test_persist_events_location_rejection(fresh):
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            chapter_id, season_id = await _seed_full_world(session)
+            chapter = await session.get(Chapter, chapter_id)
+            season = await session.get(Season, season_id)
+            service = WorldStateService(session, FakeProvider())
+            structure = structure_with_events()
+            structure.events[0].location = "CocinaInexistente"
+            result = await service.persist_events(
+                chapter, season.series_id, structure.events
+            )
+            assert len(result.events) == 2
+            assert any(
+                "ubicación inexistente" in r.reasons[0] for r in result.rejected
+            )
+
+
+# ---------- snapshot + resumen rodante (solo al aprobar) ----------
+
+
+def test_approve_freezes_snapshot_and_rolling_summary(fresh):
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            chapter_id, _ = await _seed_full_world(session)
+            provider = FakeProvider(structure=structure_with_events())
+            service = ChapterService(session, provider)
+            result = await service.develop_chapter(chapter_id)
+            assert len(result.events.events) == 2
+            assert len(result.warnings) == 1
+            assert result.snapshot is None
+            approved = await service.approve_narrative(chapter_id)
+            assert approved.chapter.narrative_status == "narrative_approved"
+            assert sorted(approved.snapshot["characters_present"]) == ["Andres", "Juan"]
+            assert "Sala" in approved.snapshot["locations_used"]
+            assert approved.rolling_summary.startswith("Resumen simulado")
+            assert "CAPÍTULO 1 - RESUMEN" in provider.last_summary_prompt
+            assert "CHARACTER_ARRIVES" in provider.last_summary_prompt
+    run(body())
+
+
+def test_rolling_summary_chains_from_previous_season(fresh):
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            chapter_id, season1_id = await _seed_full_world(session)
+            series_id = (await session.get(Season, season1_id)).series_id
+            season2 = Season(series_id=series_id, number=2)
+            session.add(season2)
+            await session.flush()
+            ch2 = Chapter(season_id=season2.id, number=1, logline="Cap de la temporada 2")
+            session.add(ch2)
+            await session.commit()
+            repo = WorldStateRepository(session)
+            await repo.upsert_rolling_summary(season1_id, "resumen final de la temporada 1")
+            provider = FakeProvider(structure=structure_with_events())
+            service = ChapterService(session, provider)
+            await service.develop_chapter(ch2.id)
+            await service.approve_narrative(ch2.id)
+            assert "resumen final de la temporada 1" in provider.last_summary_prompt
+    run(body())
+
+
+def test_rolling_summary_upsert_single_row(fresh):
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            chapter_id, season_id = await _seed_full_world(session)
+            repo = WorldStateRepository(session)
+            await repo.upsert_rolling_summary(season_id, "primera version del resumen")
+            await repo.upsert_rolling_summary(season_id, "segunda version del resumen")
+            rows = (await session.scalars(select(RollingSummary))).all()
+            assert len(rows) == 1
+            assert rows[0].summary == "segunda version del resumen"
+    run(body())
+
+
+def test_develop_rolls_back_no_events_on_llm_failure(fresh):
+    async def body():
+        chapter_id = None
+        async with make_session_maker(fresh)() as session:
+            chapter_id, _ = await _seed_full_world(session)
+        provider = FakeProvider(error=LLMResponseError("salida invalida"))
+        async with make_session_maker(fresh)() as session:
+            service = ChapterService(session, provider)
+            with pytest.raises(LLMResponseError):
+                await service.develop_chapter(chapter_id)
+        async with make_session_maker(fresh)() as session:
+            chapter = await session.get(Chapter, chapter_id)
+            assert chapter.narrative_status == "planned"
+            assert await EventRepository(session).list_by_chapter(chapter_id) == []
+    run(body())
+
+
+def test_context_builder_v2_includes_world_state(fresh):
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            chapter_id, _ = await _seed_full_world(session)
+            provider = FakeProvider(structure=structure_with_events())
+            service = ChapterService(session, provider)
+            await service.develop_chapter(chapter_id)
+            await service.approve_narrative(chapter_id)
+            season_id = (await session.get(Chapter, chapter_id)).season_id
+        async with make_session_maker(fresh)() as session:
+            ch2 = Chapter(season_id=season_id, number=2, logline="Continuacion del capitulo uno")
+            session.add(ch2)
+            await session.commit()
+            context = await ContextBuilder(session).build_chapter_context(ch2.id)
+            assert context["rolling_summary"] == (
+                "Resumen simulado de la historia acumulada hasta ahora."
+            )
+            assert context["latest_snapshot"]["chapter_number"] == 1
+            assert [c["name"] for c in context["characters"]] == ["Andres", "Juan"]
+    run(body())
+
+
+def test_snapshot_unique_per_chapter(fresh):
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            chapter_id, _ = await _seed_full_world(session)
+            repo = WorldStateRepository(session)
+            await repo.save_snapshot(chapter_id, {"chapter_number": 1})
+            with pytest.raises(IntegrityError):
+                await repo.save_snapshot(chapter_id, {"chapter_number": 1})
+            await session.rollback()
+    run(body())

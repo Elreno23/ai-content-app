@@ -9,6 +9,7 @@ from app.db.base import Base
 if TYPE_CHECKING:
     from app.models.season import Season
     from app.models.scene import Scene
+    from app.models.event import Event
 
 NARRATIVE_STATUSES = ("planned", "drafting", "narrative_complete", "narrative_approved")
 VISUAL_STATUSES = ("not_started", "visualizing", "visual_complete")
@@ -36,6 +37,7 @@ class Chapter(Base):
     number: Mapped[int] = mapped_column(nullable=False)
     title: Mapped[str | None] = mapped_column(String(200), nullable=True)
     logline: Mapped[str | None] = mapped_column(Text, nullable=True)
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     narrative_status: Mapped[str] = mapped_column(
         String(50), nullable=False, default="planned", server_default="planned", index=True
     )
@@ -54,5 +56,8 @@ class Chapter(Base):
 
     season: Mapped["Season"] = relationship(back_populates="chapters", lazy="selectin")
     scenes: Mapped[list["Scene"]] = relationship(
+        back_populates="chapter", lazy="selectin", passive_deletes="all"
+    )
+    events: Mapped[list["Event"]] = relationship(  # noqa: F821
         back_populates="chapter", lazy="selectin", passive_deletes="all"
     )

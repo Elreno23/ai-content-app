@@ -7,6 +7,7 @@ repositorios solo hacen flush.
 """
 
 import logging
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +16,7 @@ from app.core.exceptions import NarrativeStateError
 from app.repositories.beat_repository import BeatRepository
 from app.repositories.chapter_repository import ChapterRepository
 from app.repositories.scene_repository import SceneRepository
+from app.repositories.season_repository import SeasonRepository
 from app.schemas.parsers.chapter_parser import (
     MAX_BEATS_PER_SCENE,
     MAX_SCENES,
@@ -24,11 +26,24 @@ from app.schemas.parsers.chapter_parser import (
 )
 from app.services.ai.base_ai import BaseAIProvider
 from app.services.narrative.context_builder import ContextBuilder
+from app.services.narrative.world_state_service import (
+    EventsPersistenceResult,
+    WorldStateService,
+)
 
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from app.models.chapter import Chapter
+
+
+@dataclass
+class ChapterDevelopmentResult:
+    chapter: "Chapter"
+    events: EventsPersistenceResult | None = None
+    rolling_summary: str | None = None
+    snapshot: dict | None = None
+    warnings: list[str] = field(default_factory=list)
 
 
 class ChapterService:
@@ -38,9 +53,11 @@ class ChapterService:
         self.chapter_repo = ChapterRepository(db)
         self.scene_repo = SceneRepository(db)
         self.beat_repo = BeatRepository(db)
+        self.season_repo = SeasonRepository(db)
         self.context_builder = ContextBuilder(db)
+        self.world_state = WorldStateService(db, llm_provider)
 
-    async def develop_chapter(self, chapter_id: int) -> "Chapter":
+    async def develop_chapter(self, chapter_id: int) -> ChapterDevelopmentResult:
         chapter = await self.chapter_repo.get(chapter_id)
         if chapter is None:
             raise NarrativeStateError(f"El capítulo {chapter_id} no existe.")
@@ -54,14 +71,24 @@ class ChapterService:
         structure = await self.provider.generate_chapter_structure(prompt)
         try:
             await self._persist_structure(chapter, structure)
+            season = await self.season_repo.get(chapter.season_id)
+            events_result = await self.world_state.persist_events(
+                chapter, season.series_id, structure.events
+            )
             chapter.narrative_status = "narrative_complete"
             await self.db.commit()
         except Exception:
             await self.db.rollback()
             raise
-        return chapter
+        warnings = [
+            f"evento rechazado ({r.proposal.type}): {'; '.join(r.reasons)}"
+            for r in events_result.rejected
+        ]
+        return ChapterDevelopmentResult(
+            chapter=chapter, events=events_result, warnings=warnings
+        )
 
-    async def approve_narrative(self, chapter_id: int) -> "Chapter":
+    async def approve_narrative(self, chapter_id: int) -> ChapterDevelopmentResult:
         chapter = await self.chapter_repo.get(chapter_id)
         if chapter is None:
             raise NarrativeStateError(f"El capítulo {chapter_id} no existe.")
@@ -71,16 +98,23 @@ class ChapterService:
                 f"(estado actual: '{chapter.narrative_status}')."
             )
         try:
+            snapshot = await self.world_state.freeze_chapter_state(chapter_id)
+            season = await self.season_repo.get(chapter.season_id)
+            rolling = await self.world_state.update_rolling_summary(season.id, chapter)
             chapter.narrative_status = "narrative_approved"
             await self.db.commit()
         except Exception:
             await self.db.rollback()
             raise
-        return chapter
+        return ChapterDevelopmentResult(
+            chapter=chapter, snapshot=snapshot, rolling_summary=rolling
+        )
 
     async def _persist_structure(
         self, chapter, structure: ChapterStructure
     ) -> None:
+        chapter.title = structure.title
+        chapter.summary = structure.summary
         for scene_data in structure.scenes:
             scene = await self.scene_repo.create(
                 chapter.id,
@@ -108,6 +142,13 @@ class ChapterService:
             )
             or "Este es el primer capítulo de la temporada."
         )
+        existing_characters = (
+            ", ".join(c["name"] for c in context.get("characters", []))
+            or "(ninguno definido)"
+        )
+        existing_locations = (
+            ", ".join(context.get("locations", [])) or "(ninguna definida)"
+        )
         return f"""Eres el guionista técnico de una serie narrativa. Tu única tarea es desarrollar
 el capítulo {context.get('chapter_number')} de la temporada {context.get('season_number')} de la serie
 "{context.get('series_name')}".
@@ -132,6 +173,14 @@ REGLAS DE ESTRUCTURA (OBLIGATORIAS):
 - Cada escena entre {MIN_BEATS_PER_SCENE} y {MAX_BEATS_PER_SCENE} beats, numerados desde 1 de forma consecutiva.
 - Prohibido generar menos de {MIN_BEATS_PER_SCENE} beats por escena.
 
+REGLAS DE ACONTECIMIENTOS (events):
+- Registra hasta 12 acontecimientos relevantes del capítulo en "events".
+- Cada evento: "type" en formato VERBO_OBJETO (ej. CHARACTER_ARRIVES, OFFER_REJECTED),
+  "description" de 20 a 1000 caracteres, "characters" con nombres EXACTOS de
+  personajes existentes, "location" con nombre exacto o null.
+- SOLO puedes referenciar estos personajes existentes: {existing_characters}
+- SOLO puedes referenciar estas ubicaciones existentes: {existing_locations}
+
 REGLAS DE FORMATO:
 - Devuelve SOLO JSON, sin texto fuera del JSON, sin campos adicionales.
 - Estructura exacta:
@@ -147,6 +196,14 @@ REGLAS DE FORMATO:
         "beats": [
           {{ "number": 1, "content": "string" }}
         ]
+      }}
+    ],
+    "events": [
+      {{
+        "type": "VERBO_OBJETO",
+        "description": "string",
+        "characters": ["nombre"],
+        "location": "string o null"
       }}
     ]
   }}

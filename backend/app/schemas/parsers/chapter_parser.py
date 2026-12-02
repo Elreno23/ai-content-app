@@ -10,6 +10,8 @@ MIN_SCENES = 4
 MAX_SCENES = 6
 MIN_BEATS_PER_SCENE = 2
 MAX_BEATS_PER_SCENE = 5
+MAX_EVENTS = 12
+MAX_EVENT_CHARACTERS = 10
 
 
 class StrictModel(BaseModel):
@@ -19,6 +21,20 @@ class StrictModel(BaseModel):
 class BeatStructure(StrictModel):
     number: int = Field(ge=1)
     content: str = Field(min_length=20, max_length=2000)
+
+
+class EventProposal(StrictModel):
+    """Propuesta de acontecimiento (forma canónica: ACTIONS_SCHEMA.json).
+
+    P1: type con convención abierta VERBO_OBJETO. P2: referencia por nombre.
+    P9: solo referencias a entidades existentes (la validación semántica es del
+    backend, no del parser).
+    """
+
+    type: str = Field(min_length=1, max_length=100)
+    description: str = Field(min_length=20, max_length=1000)
+    characters: list[str] = Field(default_factory=list, max_length=MAX_EVENT_CHARACTERS)
+    location: str | None = Field(default=None, max_length=200)
 
 
 class SceneStructure(StrictModel):
@@ -46,6 +62,7 @@ class ChapterStructure(StrictModel):
     scenes: list[SceneStructure] = Field(
         min_length=MIN_SCENES, max_length=MAX_SCENES
     )
+    events: list[EventProposal] = Field(default_factory=list, max_length=MAX_EVENTS)
 
     @model_validator(mode="after")
     def check_scene_numbering(self) -> "ChapterStructure":
