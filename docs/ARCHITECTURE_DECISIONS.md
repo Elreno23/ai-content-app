@@ -494,3 +494,106 @@ Al eliminar el último import de `app.models` (estaba acoplado al import de
 aplicar (revisión obligatoria del autogenerate) y corregido: `env.py` importa
 explícitamente `app.models` para poblar `Base.metadata`. La revisión manual del SQL
 autogenerado es la red de seguridad que funcionó.
+
+## 12. Decisiones de H3.3 (aprobadas antes de ejecutar)
+
+### 12.1 P1 — Taxonomía de tipos de acontecimiento [APROBADA]
+
+**Decisión.** Convención abierta: `type` es string libre con convención de
+nomenclatura `VERBO_OBJETO` (p. ej. `CHARACTER_ARRIVES`); sin enum cerrado.
+
+**Motivo.** Un enum cerrado con un LLM pequeño genera rechazos constantes; la
+convención libre permite endurecer con CHECK cuando la taxonomía madure.
+
+**Consecuencias.** La validación estructural solo exige string no vacío; la coherencia
+de la taxonomía es revisión humana por ahora.
+
+### 12.2 P2 — Referencias por nombre, mapeadas a IDs al persistir [APROBADA]
+
+**Decisión.** El LLM referencia personajes y ubicaciones por nombre; el backend
+resuelve nombre→ID en `propose_validate` y persiste la relación por FK.
+
+**Motivo.** Los LLM trabajan mejor con nombres que con identificadores; la resolución
+backend mantiene la integridad referencial en BD.
+
+**Consecuencias.** Se necesita tabla de enlace evento↔personaje; nombres se validan
+contra entidades existentes (resolución insensible a mayúsculas).
+
+### 12.3 P3 — Rechazo parcial de propuestas [APROBADA]
+
+**Decisión.** Cada propuesta se valida y persiste de forma independiente: las válidas
+se aceptan, las inválidas se rechazan (log + lista de rechazos retornada por el
+servicio). Ni todo-o-nada.
+
+**Motivo.** Con un modelo pequeño, todo-o-nada desperdiciaría llamadas completas por
+un solo evento malformado.
+
+### 12.4 P9 — El LLM no crea entidades del mundo [APROBADA]
+
+**Decisión.** El LLM solo *referencia* personajes/ubicaciones existentes; el alta de
+entidades nuevas es decisión humana (fuera del MVP; se aplaza).
+
+**Consecuencias.** Las propuestas que referencien entidades inexistentes se rechazan
+(P3).
+
+### 12.5 P10 — Snapshot híbrido, sin llamada LLM adicional [APROBADA]
+
+**Decisión.** `WorldStateSnapshot` = campos mecánicos derivados de datos
+(personajes presentes, ubicaciones usadas, eventos del capítulo) + campo narrativo
+anclado al `chapter.summary` ya generado por el LLM en la llamada del capítulo.
+Resumen rodante **por temporada**, generado por el LLM al cerrar el capítulo.
+
+**Motivo.** La tensión narrativa no es derivable mecánicamente, pero tampoco merece
+una llamada extra: el summary del capítulo ya la captura. El resumen rodante sí
+requiere generación propia (nueva capacidad del provider).
+
+### 12.6 Acontecimientos en la misma llamada del capítulo [APROBADA]
+
+**Decisión.** `CHAPTER_SCHEMA` se extiende con `events` (una llamada LLM por capítulo
+se mantiene). Los eventos viajan con escenas y beats.
+
+**Consecuencias.** El parser y el validador se extienden; `propose_validate` se
+ejecuta tras la validación estructural del capítulo, dentro de la misma transacción
+de `develop_chapter`.
+
+### 12.7 Ejecución de H3.3: ajuste de flujo de eventos [APROBADA — decisión del usuario]
+
+**Decisión.** Los eventos se validan y **persisten en `develop_chapter`** (no en la
+aprobación); las propuestas inválidas se rechazan (P3) y se **informan en el retorno**
+del servicio (`ChapterDevelopmentResult.events.rejected` + `warnings`). El mecanismo
+`chapters.event_proposals` (validación en aprobación) se **aplaza a H3.5**. El
+snapshot y el resumen rodante siguen ligados a la aprobación (`narrative_approved`).
+
+**Motivo.** Simplifica la BD (sin columna de propuestas); el rechazo parcial ya
+protege la integridad en desarrollo.
+
+**Consecuencia.** `approve_narrative` = freeze de snapshot + resumen rodante +
+transición, en una transacción. El resumen rodante se **encadena** por temporada: el
+primero de la temporada N parte del resumen final de la N-1 (`WorldStateService`
+resuelve la temporada previa).
+
+### 12.8 Hallazgos de implementación [IMPLÍCITA]
+
+1. **Unicidad de nombres case-insensitive**: la UNIQUE simple no coincide con la
+   resolución insensible de `find_by_name` → índice único funcional sobre
+   `lower(name)` para `characters` y `locations`.
+2. **`Chapter.summary`**: el summary generado por el LLM no estaba persistido (gap de
+   diseño detectado por los tests) → columna añadida a `chapters` y persistida en
+   `_persist_structure`; es el ancla narrativa del snapshot (P10) y entrada del
+   resumen rodante.
+3. Errores de imports/mappers recurrentes (Season, relationship, JSONB explícito):
+   capturados por la suite; sin impacto en esquema.
+
+### 12.9 Confirmación: eventos en develop hasta H3.5 [APROBADA — decisión del usuario]
+
+**Decisión.** Se mantiene la opción (a): eventos persistidos en `develop_chapter`
+(antes de la aprobación), con inválidos rechazados e informados en el retorno. El
+mecanismo `chapters.event_proposals` (propuestas crudas en develop, conversión a
+filas en approve) queda **programado para H3.5** junto con P4/P5.
+
+**Motivo.** Coste cero ahora; el estado "oficial" del mundo (snapshot + resumen
+rodante) ya está gated por `narrative_approved`, por lo que la continuidad no se
+contamina con capítulos no aprobados.
+
+**Consecuencia asumida.** El log `events` contiene acontecimientos de capítulos no
+aprobados hasta que H3.5 introduzca el aplazamiento.

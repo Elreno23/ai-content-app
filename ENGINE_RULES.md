@@ -173,13 +173,14 @@ R7.2 — Los proveedores externos (Ollama, ComfyUI) mantienen sus contratos actu
 
 | # | Decisión abierta | Bloquea |
 |---|---|---|
-| P1 | Taxonomía de tipos de acontecimiento (`ACTIONS_SCHEMA.json`) | `WorldStateService`, validación semántica |
-| P2 | Mecanismo de referencia a personajes/ubicaciones (nombre vs. ID) | Schema de acciones, validación |
-| P3 | Semántica de rechazo (total vs. parcial) | Validación de propuestas |
-| P4 | Mecanismo de versionado de planificaciones | `PlanningService` |
-| P5 | Límite por defecto de capítulos (propuesta: 20) | `PlanningService` |
-| P6 | Modelo completo de estados de capítulo (dos ejes) | Ciclos de finalización |
+Índice original (P1-P10): P1, P2, P3, P9 y P10 **resueltos** (ver
+`ARCHITECTURE_DECISIONS.md` §12, aprobados antes de H3.3); P6 resuelto en H3.2
+(dos ejes). Pendientes actuales:
+
+| # | Decisión abierta | Bloquea |
+|---|---|---|
+| P4 | Mecanismo de versionado de planificaciones | `PlanningService` (H3.5) |
+| P5 | Límite por defecto de capítulos (propuesta: 20) | `PlanningService` (H3.5) |
+| P6-b | Re-apertura de capítulos aprobados (`narrative_approved → drafting`) | Flujo de trabajo |
 | P7 | Estrategia de consistencia visual de personajes (LoRA/IP-Adapter/refs) | Campos visuales, H3.4 |
-| P8 | Pipeline de vídeo | Outputs de `Generation` |
-| P9 | ¿Puede el LLM proponer la creación de personajes/ubicaciones nuevos? | Validación de propuestas |
-| P10 | Mecanismo de producción del WorldStateSnapshot y del Resumen rodante (derivación de código vs. LLM-asistido validado) y su forma de almacenamiento | `WorldStateService`, `ContextBuilder` |
+| P8 | Pipeline de vídeo | Outputs de `Generation` (H3.4) |

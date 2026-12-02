@@ -48,14 +48,10 @@
     }
   },
   "x_pending_decisions": {
-    "summary": "Decisiones abiertas documentadas en STATE_MODEL.md y ENGINE_RULES.md. No inventar soluciones: permanecen abiertas hasta aprobacion.",
+    "summary": "Decisiones resueltas (12.2026): P1 taxonomia abierta (convencion VERBO_OBJETO), P2 referencia por nombre mapeada a ID al persistir, P3 rechazo parcial, P9 el LLM no crea entidades nuevas. Pendientes restantes documentadas en ENGINE_RULES.md.",
     "pending": [
-      "Taxonomia cerrada de 'type' (enum de tipos de acontecimiento) y su gobernanza.",
-      "Mecanismo de referencia a personajes y ubicaciones: nombre vs. identificador de entidad.",
-      "Semantica de rechazo: rechazo total del conjunto vs. rechazo parcial por propuesta.",
-      "Si el LLM puede proponer la CREACION de personajes/ubicaciones nuevos o solo referenciar existentes.",
-      "Campos de estado resultante (delta) que el backend derivaria para el WorldStateSnapshot."
+      "Campos de estado resultante (delta) que el backend derivaria para el WorldStateSnapshot (mecanismo P10 aprobado: hibrido)."
     ]
   },
-  "x_current_state_note": "El contrato ACTUAL del LLM (implementado) es el schema Pydantic LlmResponse en backend/app/schemas/parsers/llm_parser.py: narrative (str), detected_actions (list[str]), visual_metadata (objeto). detected_actions es texto plano sin estructura ni validacion semantica; este schema lo sustituira como parte de H3. La relacion entre ambos se resuelve durante la implementacion de WorldStateService (PENDIENTE)."
+  "x_current_state_note": "Los acontecimientos viajan DENTRO de la respuesta del capitulo (decision 12.6: CHAPTER_SCHEMA extended con 'events', misma llamada LLM). Este documento sigue siendo la definicion canonica de la forma de cada propuesta; el shape se replica/embede en CHAPTER_SCHEMA.json y su validador executable es chapter_parser.py. El pipeline historico LlmResponse fue eliminado (H3.2-cleanup)."
 }
