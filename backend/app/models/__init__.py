@@ -10,3 +10,5 @@ from app.models.character_relationship import CharacterRelationship
 from app.models.event import Event, event_characters
 from app.models.world_state_snapshot import WorldStateSnapshot
 from app.models.rolling_summary import RollingSummary
+from app.models.shot import Shot
+from app.models.generation import Generation

@@ -8,3 +8,8 @@ class OpenIAProvider(BaseAIProvider):
 
     async def generate_rolling_summary(self, prompt: str) -> str:
         raise NotImplementedError
+
+    async def generate_image_prompt(
+        self, beat_text: str, visual_context: dict, token_limit: int | None
+    ) -> str:
+        raise NotImplementedError

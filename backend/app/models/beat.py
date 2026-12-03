@@ -8,6 +8,7 @@ from app.db.base import Base
 
 if TYPE_CHECKING:
     from app.models.scene import Scene
+    from app.models.shot import Shot
 
 
 class Beat(Base):
@@ -34,3 +35,6 @@ class Beat(Base):
     )
 
     scene: Mapped["Scene"] = relationship(back_populates="beats", lazy="selectin")
+    shots: Mapped[list["Shot"]] = relationship(  # noqa: F821
+        back_populates="beat", lazy="selectin", passive_deletes="all"
+    )

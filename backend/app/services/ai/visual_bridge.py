@@ -1,6 +1,7 @@
 import copy
 import json
 import logging
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import httpx
@@ -17,25 +18,57 @@ logger = logging.getLogger(__name__)
 DEFAULT_WORKFLOW_PATH = (
     Path(__file__).resolve().parents[1] / "comfy" / "workflows" / "prueba_1.json"
 )
-DEFAULT_BASE_URL = "http://127.0.0.1:8188/prompt"
+DEFAULT_BASE_URL = "http://127.0.0.1:8188"
+DEFAULT_NEGATIVE = (
+    "low quality, worst quality, blurry, lowres, deformed, disfigured, "
+    "bad anatomy, extra limbs, extra fingers, watermark, text, signature, "
+    "jpeg artifacts, ugly, duplicate, out of frame"
+)
+DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parents[2] / "generated"
+
+
+@dataclass
+class WorkflowConfig:
+    """Puntos de inyección y límites del workflow cargado.
+
+    Todo lo específico del modelo/flujo (nodos, límite de tokens del text
+    encoder, seed) vive aquí: cambiar de workflow o modelo no debe requerir
+    tocar VisualService ni los proveedores.
+    """
+
+    positive_node_id: str = "88"
+    negative_node_id: str | None = "77"
+    seed_node_id: str | None = "82"
+    prompt_token_limit: int | None = 77
+
+
+@dataclass
+class GenerationSubmission:
+    prompt_id: str
+    workflow_snapshot: dict
+    params: dict
+    field_default: dict = field(default_factory=dict)
 
 
 class ComfyUIBridge:
-    """Envía workflows a ComfyUI mediante su API HTTP (/prompt).
+    """Adaptador de ComfyUI: envía workflows, consulta historial y descarga outputs.
 
-    Contrato: en éxito retorna el ``prompt_id`` asignado por ComfyUI.
-    En fallo lanza una subclase de ``ComfyUIBridgeError``. Nunca retorna
-    valores de error.
+    Contrato: en éxito retorna datos estructurados; en fallo lanza una
+    subclase de ``ComfyUIBridgeError``. Nunca retorna valores de error.
+    El conocimiento del workflow concreto (nodos, límite de tokens) vive en
+    ``WorkflowConfig`` — los servicios no conocen SD1.5 ni node ids.
     """
-
-    PROMPT_NODE_ID = "88"
 
     def __init__(
         self,
         workflow_path: Path = DEFAULT_WORKFLOW_PATH,
         base_url: str = DEFAULT_BASE_URL,
+        output_dir: Path = DEFAULT_OUTPUT_DIR,
+        config: WorkflowConfig | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
+        self.output_dir = output_dir
+        self.config = config or WorkflowConfig()
         self.workflow_template: dict = self._load_workflow(workflow_path)
 
     def _load_workflow(self, workflow_path: Path) -> dict:
@@ -51,34 +84,80 @@ class ComfyUIBridge:
                 f"El workflow de ComfyUI no es un JSON válido: {workflow_path}"
             ) from e
 
-        node = workflow.get(self.PROMPT_NODE_ID)
+        node = workflow.get(self.config.positive_node_id)
         if not isinstance(node, dict) or node.get("class_type") != "CLIPTextEncode":
             raise ComfyUIWorkflowError(
-                f"El workflow no contiene el nodo '{self.PROMPT_NODE_ID}' "
+                f"El workflow no contiene el nodo '{self.config.positive_node_id}' "
                 "(CLIPTextEncode) para inyectar el prompt positivo"
             )
+        if self.config.negative_node_id is not None:
+            neg = workflow.get(self.config.negative_node_id)
+            if not isinstance(neg, dict) or neg.get("class_type") != "CLIPTextEncode":
+                raise ComfyUIWorkflowError(
+                    f"El workflow no contiene el nodo negativo "
+                    f"'{self.config.negative_node_id}' (CLIPTextEncode)"
+                )
         return workflow
 
-    def _format_visual_metadata(self, visual_metadata: dict) -> str:
-        if not visual_metadata:
-            return ""
-        return ", ".join(
-            str(value).strip()
-            for value in visual_metadata.values()
-            if value is not None
+    @property
+    def prompt_token_limit(self) -> int | None:
+        return self.config.prompt_token_limit
+
+    @property
+    def default_negative(self) -> str:
+        return DEFAULT_NEGATIVE
+
+    def _apply_injection(
+        self,
+        positive: str,
+        negative: str | None,
+        seed: int | None,
+    ) -> dict:
+        workflow = copy.deepcopy(self.workflow_template)
+        workflow[self.config.positive_node_id]["inputs"]["text"] = positive
+        if self.config.negative_node_id is not None:
+            workflow[self.config.negative_node_id]["inputs"]["text"] = (
+                negative if negative is not None else self.default_negative
+            )
+        if seed is not None and self.config.seed_node_id is not None:
+            workflow[self.config.seed_node_id]["inputs"]["seed"] = seed
+        return workflow
+
+    def build_submission(
+        self,
+        positive: str,
+        negative: str | None = None,
+        seed: int | None = None,
+    ) -> GenerationSubmission:
+        """Compone el payload inyectado sin contactar ComfyUI (útil para tests
+        y para que VisualService persista el snapshot antes del envío)."""
+        workflow = self._apply_injection(positive, negative, seed)
+        params: dict = {
+            "workflow": "prueba_1",
+            "positive_node": self.config.positive_node_id,
+        }
+        if seed is not None:
+            params["seed"] = seed
+        if self.config.seed_node_id is not None:
+            params["seed_node"] = self.config.seed_node_id
+        return GenerationSubmission(
+            prompt_id="",  # lo asigna ComfyUI al enviar
+            workflow_snapshot={"prompt": workflow},
+            params=params,
         )
 
-    def _build_payload(self, prompt_text: str) -> dict:
-        workflow = copy.deepcopy(self.workflow_template)
-        workflow[self.PROMPT_NODE_ID]["inputs"]["text"] = prompt_text
-        return {"prompt": workflow}
-
-    async def submit_prompt(self, visual_metadata: dict) -> str:
-        prompt_text = self._format_visual_metadata(visual_metadata)
-        payload = self._build_payload(prompt_text)
+    async def submit_prompt(
+        self,
+        positive: str,
+        negative: str | None = None,
+        seed: int | None = None,
+    ) -> GenerationSubmission:
+        submission = self.build_submission(positive, negative, seed)
         try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                response = await client.post(self.base_url, json=payload)
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                response = await client.post(
+                    f"{self.base_url}/prompt", json=submission.workflow_snapshot
+                )
         except httpx.TimeoutException as e:
             raise ComfyUITimeoutError(
                 "ComfyUI tardó demasiado en aceptar el prompt."
@@ -95,7 +174,6 @@ class ComfyUIBridge:
                 f"ComfyUI rechazó el prompt (status {response.status_code}): "
                 f"{response.text[:200]}"
             )
-
         try:
             data = response.json()
         except ValueError as e:
@@ -108,11 +186,68 @@ class ComfyUIBridge:
             raise ComfyUIResponseError(
                 f"ComfyUI no devolvió prompt_id: {str(data)[:200]}"
             )
-
         node_errors = data.get("node_errors") or {}
         if node_errors:
             raise ComfyUIResponseError(
                 f"ComfyUI reportó errores de nodos: {str(node_errors)[:200]}"
             )
+        submission.prompt_id = prompt_id
+        return submission
 
-        return prompt_id
+    async def get_history(self, prompt_id: str) -> dict | None:
+        """Historial de una ejecución. None si aún no existe (en cola/render)."""
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                response = await client.get(f"{self.base_url}/history/{prompt_id}")
+        except httpx.TimeoutException as e:
+            raise ComfyUITimeoutError(
+                "ComfyUI tardó demasiado en responder el historial."
+            ) from e
+        except httpx.ConnectError as e:
+            raise ComfyUIConnectionError(
+                "No se pudo conectar con ComfyUI. ¿Está el servidor levantado?"
+            ) from e
+        except httpx.HTTPError as e:
+            raise ComfyUIConnectionError(f"Fallo de red contra ComfyUI: {e}") from e
+        if response.status_code != 200:
+            raise ComfyUIResponseError(
+                f"ComfyUI devolvió status {response.status_code} consultando "
+                f"el historial de {prompt_id}"
+            )
+        try:
+            history = response.json()
+        except ValueError as e:
+            raise ComfyUIResponseError(
+                "La respuesta de historial de ComfyUI no es un JSON válido"
+            ) from e
+        return history.get(prompt_id) if history else None
+
+    async def get_output(
+        self, filename: str, subfolder: str = "", folder_type: str = "temp"
+    ) -> bytes:
+        try:
+            async with httpx.AsyncClient(timeout=120.0) as client:
+                response = await client.get(
+                    f"{self.base_url}/view",
+                    params={
+                        "filename": filename,
+                        "subfolder": subfolder,
+                        "type": folder_type,
+                    },
+                )
+        except httpx.TimeoutException as e:
+            raise ComfyUITimeoutError(
+                "ComfyUI tardó demasiado en servir el output."
+            ) from e
+        except httpx.ConnectError as e:
+            raise ComfyUIConnectionError(
+                "No se pudo conectar con ComfyUI para descargar el output."
+            ) from e
+        except httpx.HTTPError as e:
+            raise ComfyUIConnectionError(f"Fallo de red contra ComfyUI: {e}") from e
+        if response.status_code != 200:
+            raise ComfyUIResponseError(
+                f"ComfyUI no sirvió el output {filename} "
+                f"(status {response.status_code})"
+            )
+        return response.content

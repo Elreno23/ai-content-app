@@ -52,3 +52,6 @@ node_modules/
 
 # Alembic: NO ignorar migrations, pero sí ignorar archivos temporales
 alembic/versions/__pycache__/
+
+# Outputs de generación visual (no versionados)
+backend/generated/

@@ -1,3 +1,4 @@
+import json
 import logging
 
 import httpx
@@ -101,7 +102,6 @@ class OllamaProvider(BaseAIProvider):
         payload = {
             "model": MODEL_NAME,
             "messages": [{"role": "user", "content": prompt}],
-            "format": "text",
             "stream": False,
             "think": False,
             "options": {**GENERATION_OPTIONS, "num_predict": 1024},
@@ -151,3 +151,90 @@ class OllamaProvider(BaseAIProvider):
         if len(summary) > 2000:
             summary = summary[:2000]
         return summary
+
+    async def generate_image_prompt(
+        self, beat_text: str, visual_context: dict, token_limit: int | None
+    ) -> str:
+        payload = {
+            "model": MODEL_NAME,
+            "messages": [{"role": "user", "content": self._image_prompt_instruction(
+                beat_text, visual_context, token_limit
+            )}],
+            "stream": False,
+            "think": False,
+            "options": {**GENERATION_OPTIONS, "num_predict": 300, "temperature": 0.3},
+        }
+        try:
+            async with httpx.AsyncClient(timeout=SUMMARY_TIMEOUT) as client:
+                response = await client.post(
+                    OLLAMA_CHAT_URL,
+                    json=payload,
+                    headers={"Content-Type": "application/json"},
+                )
+        except httpx.TimeoutException as e:
+            raise LLMTimeoutError(
+                "Ollama tardó demasiado en generar el prompt de imagen."
+            ) from e
+        except httpx.ConnectError as e:
+            raise LLMConnectionError(
+                "No se pudo conectar con Ollama. ¿Está el servidor levantado?"
+            ) from e
+        except httpx.HTTPError as e:
+            raise LLMConnectionError(f"Fallo de red contra Ollama: {e}") from e
+        if response.status_code != 200:
+            raise LLMResponseError(
+                f"Error en Ollama (status {response.status_code}): "
+                f"{response.text[:200]}"
+            )
+        try:
+            data = response.json()
+        except ValueError as e:
+            raise LLMResponseError(
+                "La respuesta de Ollama no es un JSON válido"
+            ) from e
+        if "message" not in data:
+            raise LLMResponseError(
+                f"Respuesta de Ollama inesperada: {str(data)[:200]}"
+            )
+        prompt = data["message"].get("content")
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise LLMResponseError(
+                f"Respuesta de Ollama sin contenido de texto: {str(data)[:200]}"
+            )
+        prompt = prompt.strip().strip('"')
+        if token_limit is not None:
+            prompt = self._truncate_to_tokens(prompt, token_limit)
+        return prompt
+
+    def _image_prompt_instruction(
+        self, beat_text: str, visual_context: dict, token_limit: int | None
+    ) -> str:
+        limit_line = (
+            f"Máximo {token_limit} tokens (~{int(token_limit * 0.75)} palabras)." 
+            if token_limit is not None
+            else "Sin límite estricto de longitud."
+        )
+        return f"""Beat narrativo (español): "{beat_text}"
+Contexto visual:
+{json.dumps(visual_context, ensure_ascii=False, indent=1)}
+
+Escribe un prompt de generación de imagen para Stable Diffusion en inglés:
+- Separado por comas, SIN prosa narrativa ni frases completas.
+- Estructura: sujeto principal, acción congelada, entorno, iluminación, atmósfera, estilo.
+- {limit_line}
+- Devuelve SOLO el prompt, sin comillas ni explicaciones."""
+
+    def _truncate_to_tokens(self, prompt: str, token_limit: int) -> str:
+        """Recorta por límites de coma hasta una estimación <= token_limit."""
+        words = prompt.split()
+        if int(len(words) * 1.3) <= token_limit:
+            return prompt
+        kept: list[str] = []
+        count = 0
+        for part in prompt.split(", "):
+            part_words = len(part.split())
+            if count + part_words * 1.3 > token_limit and kept:
+                break
+            kept.append(part)
+            count += part_words * 1.3
+        return ", ".join(kept).rstrip(", ")

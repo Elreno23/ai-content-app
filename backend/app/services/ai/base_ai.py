@@ -26,3 +26,16 @@ class BaseAIProvider(ABC):
         valores de error.
         """
         raise NotImplementedError
+
+    @abstractmethod
+    async def generate_image_prompt(
+        self, beat_text: str, visual_context: dict, token_limit: int | None
+    ) -> str:
+        """Traduce un beat narrativo a un prompt de difusión en inglés.
+
+        ``visual_context`` incluye apariencias de personajes y visual prompts
+        de ubicaciones. ``token_limit`` (del workflow/text encoder) limita la
+        salida: None = sin límite. En fallo lanza ``LLMProviderError`` o una
+        subclase. Nunca retorna valores de error.
+        """
+        raise NotImplementedError

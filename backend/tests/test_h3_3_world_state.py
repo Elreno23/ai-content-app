@@ -74,6 +74,9 @@ class FakeProvider:
         self.last_summary_prompt = prompt
         return "Resumen simulado de la historia acumulada hasta ahora."
 
+    async def generate_image_prompt(self, beat_text, visual_context, token_limit):
+        raise NotImplementedError
+
 
 async def _seed_full_world(session) -> tuple[int, int]:
     """Serie + temporada + capítulo + personajes Juan/Andres + ubicación Sala.

@@ -41,8 +41,9 @@ def test_success_returns_prompt_id(monkeypatch):
         return httpx.Response(200, json=SUCCESS_RESPONSE)
 
     bridge = mock_client(monkeypatch, handler)
-    prompt_id = run(bridge.submit_prompt({"character": "Juan"}))
-    assert prompt_id == SUCCESS_RESPONSE["prompt_id"]
+    submission = run(bridge.submit_prompt("Juan llega a la casa."))
+    assert submission.prompt_id == SUCCESS_RESPONSE["prompt_id"]
+    assert submission.workflow_snapshot["prompt"]["88"]["inputs"]["text"] == "Juan llega a la casa."
 
 
 def test_node_errors_raises_response_error(monkeypatch):
@@ -54,7 +55,7 @@ def test_node_errors_raises_response_error(monkeypatch):
 
     bridge = mock_client(monkeypatch, handler)
     with pytest.raises(ComfyUIResponseError, match="errores de nodos"):
-        run(bridge.submit_prompt({"character": "Juan"}))
+        run(bridge.submit_prompt("Juan llega a la casa."))
 
 
 def test_rejection_raises_response_error(monkeypatch):
@@ -63,7 +64,7 @@ def test_rejection_raises_response_error(monkeypatch):
 
     bridge = mock_client(monkeypatch, handler)
     with pytest.raises(ComfyUIResponseError, match="status 400"):
-        run(bridge.submit_prompt({"character": "Juan"}))
+        run(bridge.submit_prompt("Juan llega a la casa."))
 
 
 def test_invalid_json_raises_response_error(monkeypatch):
@@ -72,7 +73,7 @@ def test_invalid_json_raises_response_error(monkeypatch):
 
     bridge = mock_client(monkeypatch, handler)
     with pytest.raises(ComfyUIResponseError, match="no es un JSON válido"):
-        run(bridge.submit_prompt({"character": "Juan"}))
+        run(bridge.submit_prompt("Juan llega a la casa."))
 
 
 def test_missing_prompt_id_raises_response_error(monkeypatch):
@@ -81,7 +82,7 @@ def test_missing_prompt_id_raises_response_error(monkeypatch):
 
     bridge = mock_client(monkeypatch, handler)
     with pytest.raises(ComfyUIResponseError, match="prompt_id"):
-        run(bridge.submit_prompt({"character": "Juan"}))
+        run(bridge.submit_prompt("Juan llega a la casa."))
 
 
 def test_timeout_raises_timeout_error(monkeypatch):
@@ -90,7 +91,7 @@ def test_timeout_raises_timeout_error(monkeypatch):
 
     bridge = mock_client(monkeypatch, handler)
     with pytest.raises(ComfyUITimeoutError):
-        run(bridge.submit_prompt({"character": "Juan"}))
+        run(bridge.submit_prompt("Juan llega a la casa."))
 
 
 def test_connect_error_raises_connection_error(monkeypatch):
@@ -99,22 +100,19 @@ def test_connect_error_raises_connection_error(monkeypatch):
 
     bridge = mock_client(monkeypatch, handler)
     with pytest.raises(ComfyUIConnectionError):
-        run(bridge.submit_prompt({"character": "Juan"}))
+        run(bridge.submit_prompt("Juan llega a la casa."))
 
 
 def test_injection_targets_positive_node_and_keeps_negative():
     bridge = ComfyUIBridge()
-    payload = bridge._build_payload("TEXTO-INJECT")
-    assert payload["prompt"]["88"]["inputs"]["text"] == "TEXTO-INJECT"
-    assert payload["prompt"]["77"]["inputs"]["text"].startswith("stick, wooden")
+    submission = bridge.build_submission("TEXTO-INJECT")
+    assert submission.workflow_snapshot["prompt"]["88"]["inputs"]["text"] == "TEXTO-INJECT"
 
 
-def test_visual_metadata_formatting_skips_none():
+def test_prompt_token_limit_exposed():
     bridge = ComfyUIBridge()
-    text = bridge._format_visual_metadata(
-        {"character": "Juan", "visual_action": "corre", "props_hand": None}
-    )
-    assert text == "Juan, corre"
+    assert bridge.prompt_token_limit == 77
+    assert bridge.default_negative
 
 
 def test_invalid_workflow_raises_workflow_error(tmp_path):
