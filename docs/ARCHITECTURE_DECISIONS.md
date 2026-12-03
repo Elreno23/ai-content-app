@@ -597,3 +597,83 @@ contamina con capítulos no aprobados.
 
 **Consecuencia asumida.** El log `events` contiene acontecimientos de capítulos no
 aprobados hasta que H3.5 introduzca el aplazamiento.
+
+## 13. Decisión de H3.4 aprobada con evidencia experimental
+
+### 13.1 Prompt de imagen generado por LLM con fallback determinista [APROBADA — decisión del usuario tras experimento]
+
+**Decisión.** El prompt de difusión de cada shot se genera con el LLM
+(`generate_image_prompt(beat, personajes, ubicación) -> str`, inglés,
+keyword-style, ≤77 tokens validados) con fallback a composición determinista
+si el LLM falla. Se incorpora a `VisualService` en H3.4.
+
+**Evidencia.** Experimento controlado (2026-12-03): mismo beat (E1.B1), mismo
+workflow (`prueba_1.json`), misma seed (`63010437676309`), mismo negative — única
+variable: el positive prompt. Tres variantes evaluadas a ciegas por el usuario y
+por el asistente con rúbrica de 5 criterios: prompt de Qwen (media 3.6/5,
+ganador claro en ambos evaluadores) frente a composición determinista en inglés
+(2.2) y prosa narrativa en español (2.2). Restricción clave descubierta: el CLIP
+de SD1.5 trunca a 77 tokens — el prompt de imagen debe validarse contra ese límite.
+
+**Alternativas descartadas.** Composición determinista pura (sin mejora medible
+frente a la prosa); prosa narrativa directa (baseline peor).
+
+**Consecuencias.** +1 llamada LLM por shot (~30-60 s, asumida por el usuario tras
+ver la mejora); el provider gana un tercer método; el prompt de imagen es texto
+inglés ≤77 tokens (nueva validación); la puerta `narrative_approved` y el resto
+del diseño H3.4 no cambian.
+
+## 14. Decisiones de H4.4 (H3.4) ejecutadas
+
+### 14.1 Desacoplamiento de VisualService de SD1.5 [APROBADA — decisión del usuario]
+
+**Decisión.** Todo lo específico del workflow (nodos de inyección, límite de tokens
+del text encoder, seed, negative por defecto) vive en `WorkflowConfig` dentro del
+`ComfyUIBridge`; `VisualService` solo conoce la puerta `narrative_approved`, el
+prompt de imagen y el ciclo de vida de `Generation`. `submit_prompt` retorna
+`GenerationSubmission{prompt_id, workflow_snapshot, params}`.
+
+**Motivo.** El usuario integrará nuevos nodos y otro modelo en `prueba_1.json`;
+cambiar workflow/modelo no debe tocar servicios (solo JSON + config del bridge).
+
+**Consecuencias.** `Generation.params` registra la configuración usada
+(reproducibilidad); `prompt_token_limit` parametriza al provider; negative y seed
+son campos de primera clase de la petición.
+
+### 14.2 Prompt de imagen: LLM con fallback determinista [APROBADA — evidencia del experimento]
+
+**Decisión.** `VisualService._image_prompt` genera vía
+`provider.generate_image_prompt(beat, contexto, token_limit)` (decisión 13.1) y
+ante cualquier fallo usa composición determinista truncada al límite.
+
+**Evidencia.** Experimento ciego con rúbrica (§13.1): prompt de Qwen 3.6/5 vs
+determinista 2.2/5. +1 llamada LLM por shot (~30-60 s), asumida.
+
+**Consecuencias.** Provider con 3 métodos; validación ≤77 tokens (límite CLIP
+parametrizado); `Shot.prompt_text` nullable (el prompt se genera al despachar,
+no al crear el shot).
+
+### 14.3 Estados de Generation y visual_status [APROBADA]
+
+**Decisión.** `Generation.status` con CHECK
+(queued/rendering/done/failed/rejected/approved), `UNIQUE(shot_id, attempt_number)`,
+snapshot de workflow + prompt + params por intento (nunca se sobrescriben, R4).
+`chapters.visual_status`: `not_started → visualizing` (primer shot) →
+`visual_complete` (todos los shots del capítulo con una generación aprobada).
+Un shot queda resuelto con exactamente un intento `approved`.
+
+**Consecuencias.** Sin workers: `poll_generation` es una llamada explícita (deuda
+H3.6); los outputs se descargan a `backend/generated/` (gitignored) y la referencia
+vive en `outputs` JSONB.
+
+### 14.4 Lección consolidada: coherencia modelo↔migraciones [IMPLÍCITA → test nuevo]
+
+**Origen.** El drift de `chapters.summary` (0006) pasó 79 tests porque la suite
+crea el esquema desde metadata, no desde migraciones.
+
+**Decisión.** Nuevo test `test_migration_coherence.py`: aplica
+`alembic upgrade head` sobre una BD efímera y difunde tablas/columnas contra
+`Base.metadata` (falta en migraciones, falta en metadata, tablas sobrantes).
+
+**Consecuencias.** El autogenerate + este test cierran el ciclo de confianza en
+las migraciones.

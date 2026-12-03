@@ -182,5 +182,5 @@ R7.2 — Los proveedores externos (Ollama, ComfyUI) mantienen sus contratos actu
 | P4 | Mecanismo de versionado de planificaciones | `PlanningService` (H3.5) |
 | P5 | Límite por defecto de capítulos (propuesta: 20) | `PlanningService` (H3.5) |
 | P6-b | Re-apertura de capítulos aprobados (`narrative_approved → drafting`) | Flujo de trabajo |
-| P7 | Estrategia de consistencia visual de personajes (LoRA/IP-Adapter/refs) | Campos visuales, H3.4 |
+| P7 | Estrategia de consistencia visual de personajes. Nivel prompt (`appearance_prompt` en el prompt de imagen): incluido en H3.4 (decisión 13.1). Niveles con imagen de referencia (character sheet / IP-Adapter) y LoRA: **bloque post-H3.4 con decisión propia** (requiere instalar custom nodes en ComfyUI) | Campos visuales, H3.4 (parcial) |
 | P8 | Pipeline de vídeo | Outputs de `Generation` (H3.4) |
