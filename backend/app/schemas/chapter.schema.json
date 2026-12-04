@@ -119,6 +119,14 @@
           "items": {
             "$ref": "#/$defs/beatStructure"
           }
+        },
+        "location": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 200,
+          "description": "Nombre de ubicacion EXISTENTE de la serie donde ocurre la escena (DEC-040/OPEN-06). El backend resuelve nombre->FK al persistir; inexistente = warning y escena sin ubicacion."
         }
       }
     },
@@ -139,6 +147,15 @@
           "type": "string",
           "minLength": 20,
           "maxLength": 2000
+        },
+        "characters": {
+          "type": "array",
+          "maxItems": 10,
+          "default": [],
+          "description": "Nombres de personajes EXISTENTES presentes en este beat (DEC-040/OPEN-06, relacion Beat<->Character). El backend resuelve nombre->FK; inexistente = warning y sin enlace.",
+          "items": {
+            "type": "string"
+          }
         }
       }
     }

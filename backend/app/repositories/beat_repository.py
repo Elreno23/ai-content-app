@@ -4,11 +4,19 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.beat import Beat
+from app.models.character import Character
 
 
 class BaseBeatRepository(ABC):
     @abstractmethod
-    async def create(self, scene_id: int, number: int, content: str) -> Beat:
+    @abstractmethod
+    async def create(
+        self,
+        scene_id: int,
+        number: int,
+        content: str,
+        characters: list[Character] | None = None,
+    ) -> Beat:
         raise NotImplementedError
 
     @abstractmethod
@@ -34,8 +42,17 @@ class BeatRepository(BaseBeatRepository):
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
 
-    async def create(self, scene_id: int, number: int, content: str) -> Beat:
+    async def create(
+        self,
+        scene_id: int,
+        number: int,
+        content: str,
+        characters: list[Character] | None = None,
+    ) -> Beat:
         beat = Beat(scene_id=scene_id, number=number, content=content)
+        # asignación en estado pendiente (antes del flush): sin lazy load
+        if characters:
+            beat.characters = list(characters)
         self.db.add(beat)
         await self.db.flush()
         return beat

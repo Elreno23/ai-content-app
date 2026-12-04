@@ -13,8 +13,11 @@ from typing import TYPE_CHECKING
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NarrativeStateError
+from app.models.character import Character
 from app.repositories.beat_repository import BeatRepository
+from app.repositories.character_repository import CharacterRepository
 from app.repositories.chapter_repository import ChapterRepository
+from app.repositories.location_repository import LocationRepository
 from app.repositories.scene_repository import SceneRepository
 from app.repositories.season_repository import SeasonRepository
 from app.schemas.parsers.chapter_parser import (
@@ -54,6 +57,8 @@ class ChapterService:
         self.scene_repo = SceneRepository(db)
         self.beat_repo = BeatRepository(db)
         self.season_repo = SeasonRepository(db)
+        self.character_repo = CharacterRepository(db)
+        self.location_repo = LocationRepository(db)
         self.context_builder = ContextBuilder(db)
         self.world_state = WorldStateService(db, llm_provider)
 
@@ -70,8 +75,10 @@ class ChapterService:
         prompt = self._build_development_prompt(context)
         structure = await self.provider.generate_chapter_structure(prompt)
         try:
-            await self._persist_structure(chapter, structure)
             season = await self.season_repo.get(chapter.season_id)
+            resolve_warnings = await self._persist_structure(
+                chapter, structure, season.series_id
+            )
             events_result = await self.world_state.persist_events(
                 chapter, season.series_id, structure.events
             )
@@ -80,7 +87,7 @@ class ChapterService:
         except Exception:
             await self.db.rollback()
             raise
-        warnings = [
+        warnings = resolve_warnings + [
             f"evento rechazado ({r.proposal.type}): {'; '.join(r.reasons)}"
             for r in events_result.rejected
         ]
@@ -110,22 +117,62 @@ class ChapterService:
             chapter=chapter, snapshot=snapshot, rolling_summary=rolling
         )
 
+    async def _resolve_name(
+        self, series_id: int, kind: str, name: str | None
+    ) -> tuple[int | None, str | None]:
+        """Resuelve un nombre existente a id (P2). Inexistente -> (None, warning).
+
+        kind: 'character' o 'location' (elige el repositorio).
+        """
+        if name is None:
+            return None, None
+        repo = self.character_repo if kind == "character" else self.location_repo
+        label = "personaje" if kind == "character" else "ubicación"
+        entity = await repo.find_by_name(series_id, name)
+        if entity is None:
+            return None, f"{label} inexistente: '{name}'"
+        return entity.id, None
+
     async def _persist_structure(
-        self, chapter, structure: ChapterStructure
-    ) -> None:
+        self, chapter, structure: ChapterStructure, series_id: int
+    ) -> list[str]:
+        """Persiste escenas/beats + resuelve ubicación de escena y personajes
+        de beat (DEC-040/OPEN-06). Inexistentes -> warnings, sin abortar (P3)."""
+        warnings: list[str] = []
         chapter.title = structure.title
         chapter.summary = structure.summary
         for scene_data in structure.scenes:
+            location_id, w = await self._resolve_name(
+                series_id, "location", scene_data.location
+            )
+            if w:
+                warnings.append(f"escena {scene_data.number}: {w}")
             scene = await self.scene_repo.create(
                 chapter.id,
                 scene_data.number,
                 title=scene_data.title,
                 summary=scene_data.summary,
             )
+            # columna escalar: asignable en estado persistente (UPDATE al flush)
+            scene.location_id = location_id
             for beat_data in scene_data.beats:
+                beat_characters: list[Character] = []
+                for name in beat_data.characters:
+                    character_id, w = await self._resolve_name(
+                        series_id, "character", name
+                    )
+                    if w:
+                        warnings.append(f"beat {scene_data.number}.{beat_data.number}: {w}")
+                        continue
+                    character = await self.character_repo.get(character_id)
+                    beat_characters.append(character)
+                # relación M:N asignada en estado pendiente (antes del flush):
+                # evita el lazy load fuera de contexto async (lección Event)
                 await self.beat_repo.create(
-                    scene.id, beat_data.number, beat_data.content
+                    scene.id, beat_data.number, beat_data.content,
+                    characters=beat_characters,
                 )
+        return warnings
 
     def _build_development_prompt(self, context: dict) -> str:
         bible = context.get("bible") or {}

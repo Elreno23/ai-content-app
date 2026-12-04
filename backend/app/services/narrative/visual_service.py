@@ -85,6 +85,25 @@ class VisualService:
         await self.db.commit()
         return shot
 
+    async def _build_visual_context(self, shot: Shot) -> dict:
+        """Construye el contexto visual desde la BD (A de OPEN-06): apariencias
+        de los personajes del beat (M:N beat_characters) y visual prompt de la
+        ubicación de la escena."""
+        beat = await self.beat_repo.get(shot.beat_id)
+        scene = await self.db.get(Scene, beat.scene_id)
+        appearances = [
+            c.appearance_prompt for c in beat.characters
+            if c.appearance_prompt
+        ]
+        location_visual = None
+        if scene.location is not None and scene.location.visual_prompt:
+            location_visual = scene.location.visual_prompt
+        return {
+            "character_appearances": appearances,
+            "location_visual": location_visual,
+            "beat_text": shot.description,
+        }
+
     def _deterministic_prompt(self, shot: Shot, visual_context: dict) -> str:
         parts = [shot.description]
         parts += [
@@ -114,7 +133,6 @@ class VisualService:
     async def dispatch_shot(
         self,
         shot_id: int,
-        visual_context: dict,
         use_llm_prompt: bool = True,
     ) -> DispatchResult:
         """Genera el prompt de imagen y envía el workflow a ComfyUI.
@@ -131,11 +149,12 @@ class VisualService:
                 f"Solo se pueden despachar shots de capítulos aprobados "
                 f"(capítulo {chapter.id}: '{chapter.narrative_status}')."
             )
+        visual_context = await self._build_visual_context(shot)
         if use_llm_prompt:
             prompt_text = await self._image_prompt(shot, visual_context)
         else:
             prompt_text = self._deterministic_prompt(shot, visual_context)
-        seed = random.randint(0, 2**48) #QUEREMOS SEMILLA FIJA?
+        seed = random.randint(0, 2**48)  # aleatoria por intento; reproducibilidad via params
         submission = await self.bridge.submit_prompt(prompt_text, seed=seed)
         attempt = await self.generation_repo.next_attempt_number(shot.id)
         generation = await self.generation_repo.create(

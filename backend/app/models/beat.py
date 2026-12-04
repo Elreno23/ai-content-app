@@ -1,14 +1,22 @@
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Text, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Integer, Table, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 
 if TYPE_CHECKING:
+    from app.models.character import Character
     from app.models.scene import Scene
     from app.models.shot import Shot
+
+beat_characters = Table(
+    "beat_characters",
+    Base.metadata,
+    Column("beat_id", Integer, ForeignKey("beats.id", ondelete="CASCADE"), primary_key=True),
+    Column("character_id", Integer, ForeignKey("characters.id", ondelete="CASCADE"), primary_key=True),
+)
 
 
 class Beat(Base):
@@ -35,6 +43,9 @@ class Beat(Base):
     )
 
     scene: Mapped["Scene"] = relationship(back_populates="beats", lazy="selectin")
+    characters: Mapped[list["Character"]] = relationship(  # noqa: F821
+        "Character", secondary=beat_characters, lazy="selectin"
+    )
     shots: Mapped[list["Shot"]] = relationship(  # noqa: F821
         back_populates="beat", lazy="selectin", passive_deletes="all"
     )

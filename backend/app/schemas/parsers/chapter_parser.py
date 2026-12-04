@@ -12,6 +12,7 @@ MIN_BEATS_PER_SCENE = 2
 MAX_BEATS_PER_SCENE = 5
 MAX_EVENTS = 12
 MAX_EVENT_CHARACTERS = 10
+MAX_BEAT_CHARACTERS = 10
 
 
 class StrictModel(BaseModel):
@@ -21,6 +22,9 @@ class StrictModel(BaseModel):
 class BeatStructure(StrictModel):
     number: int = Field(ge=1)
     content: str = Field(min_length=20, max_length=2000)
+    characters: list[str] = Field(
+        default_factory=list, max_length=MAX_BEAT_CHARACTERS
+    )
 
 
 class EventProposal(StrictModel):
@@ -41,6 +45,7 @@ class SceneStructure(StrictModel):
     number: int = Field(ge=1)
     title: str | None = Field(default=None, max_length=200)
     summary: str = Field(min_length=10, max_length=1000)
+    location: str | None = Field(default=None, max_length=200)
     beats: list[BeatStructure] = Field(
         min_length=MIN_BEATS_PER_SCENE, max_length=MAX_BEATS_PER_SCENE
     )
