@@ -708,3 +708,31 @@ Estado al registrar esta entrada: el archivo ya no existe en el sistema
 (verificado durante la ejecución — posiblemente eliminado manualmente o por
 limpieza de temporales). El objetivo DEC-039 se considera cumplido: no existe
 copia de esos datos.
+
+
+---
+
+## DEC-040 Contexto visual interno: `Scene.location_id`, `Beat <-> Character` y A+B [APROBADA — decisión del usuario, resuelve OPEN-06]
+
+**Decisión.** Implementados: (A) `VisualService` construye internamente el
+contexto visual (`_build_visual_context`), eliminando el parámetro del
+llamador; (B) `scenes.location_id` (FK nullable a `locations`,
+`ON DELETE SET NULL`) con ubicación propuesta por escena en el contrato del
+capítulo y resuelta nombre->FK en develop; relación muchos-a-muchos
+`Beat <-> Character` vía `beat_characters` (PK compuesta) con personajes por
+beat propuestos por el LLM y resueltos igual. Referencias inexistentes ->
+warning + sin enlace (P3), sin abortar el develop. El alta de entidades sigue
+siendo humana (P9 intacto).
+
+**Motivo.** Los descriptores visuales (`appearance_prompt`, `visual_prompt`)
+existían sin consumidor; el contexto visual llegaba hecho desde el llamador y
+nadie lo construía. Con granularidad de beat y escena, el prompt de imagen usa
+los datos correctos.
+
+**Alternativa descartada.** C (contexto a nivel capítulo derivado de eventos):
+menor precisión; queda registrada.
+
+**Consecuencias.** Migración `0008`; contracto del capítulo ampliado
+(`location` por escena, `characters` por beat); los datos del LLM sobre
+personajes-por-beat y ubicación-por-escena pasan a ser consultables; el
+capítulo aprobado previo (M4) no tiene enlaces retroactivos.

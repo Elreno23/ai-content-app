@@ -105,7 +105,7 @@ Ollama + render en ComfyUI): ver `history/M4_production_plan.md`.
 | Workers/polling en background, config externalizada (P1 original) | [APROBADO-PENDIENTE] |
 | Consistencia visual de personajes (referencias de imagen/LoRA) | [PROPUESTA] — OPEN-04 |
 | Pipeline de vídeo | [PROPUESTA] — OPEN-05 |
-| Contexto visual por escena (OPEN-06: A+B vs C) | [PROPUESTA] |
+| Contexto visual por escena/beat (A+B: `Scene.location_id`, `Beat <-> Character`) | [EXISTE] |
 
 ## 7. Decisiones
 

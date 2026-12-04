@@ -26,8 +26,8 @@
   `narrative_status IN (planned, drafting, narrative_complete,
   narrative_approved)` e `visual_status IN (not_started, visualizing,
   visual_complete)`; índice sobre el eje narrativo.
-- **`scenes`**: numeración por capítulo; `summary`. *Nota: sin FK a ubicaciones
-  (OPEN-06 pendiente)*.
+- **`scenes`**: numeración por capítulo; `summary`; `location_id` FK nullable a
+  `locations` (ON DELETE SET NULL) — resuelta en DEC-040.
 - **`beats`**: numeración por escena; `content` NOT NULL.
 
 ### 2.2 Producción audiovisual

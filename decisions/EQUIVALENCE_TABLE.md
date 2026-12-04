@@ -92,8 +92,8 @@ cuando exista un paquete de trabajo aprobado.
 | 14.3 | DEC-037 | Estados de Generation y visual_status | Aprobada |
 | 14.4 | DEC-038 | Coherencia modelo↔migraciones | Implícita |
 
-El siguiente identificador disponible es **DEC-040** (DEC-039 reservado a la
-eliminación de los datos históricos, registrada al final de DECISIONS.md).
+El siguiente identificador disponible es **DEC-041** (DEC-039 = eliminación de
+datos históricos; DEC-040 = contexto visual A+B).
 
 ## Decisiones pendientes
 
@@ -104,4 +104,4 @@ eliminación de los datos históricos, registrada al final de DECISIONS.md).
 | P6-b | OPEN-03 | Re-apertura de capítulos aprobados |
 | P7 | OPEN-04 | Consistencia visual (niveles con imagen de referencia) |
 | P8 | OPEN-05 | Pipeline de vídeo |
-| visual_context (A+B vs C) | OPEN-06 | Construcción del contexto visual |
+| visual_context (A+B) | ~~OPEN-06~~ -> DEC-040 | Construcción del contexto visual (implementada) |
