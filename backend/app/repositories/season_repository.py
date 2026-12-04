@@ -48,12 +48,12 @@ class SeasonRepository(BaseSeasonRepository):
         return await self.db.get(Season, season_id)
 
     async def list_by_series(self, series_id: int) -> list[Season]:
-        result = await self.db.scalars(
+        return (await self.db.scalars(
             select(Season)
             .where(Season.series_id == series_id)
             .order_by(Season.number)
-        )
-        return list(result)
+        )).all()
+        
 
     async def next_number(self, series_id: int) -> int:
         current = await self.db.scalar(

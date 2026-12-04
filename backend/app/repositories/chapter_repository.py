@@ -77,28 +77,28 @@ class ChapterRepository(BaseChapterRepository):
         return await self.db.get(Chapter, chapter_id)
 
     async def list_by_season(self, season_id: int) -> list[Chapter]:
-        result = await self.db.scalars(
+        return( await self.db.scalars(
             select(Chapter)
             .where(Chapter.season_id == season_id)
             .order_by(Chapter.number)
-        )
-        return list(result)
+        )).all()
+        
 
     async def list_by_narrative_status(self, status: str) -> list[Chapter]:
-        result = await self.db.scalars(
+        return( await self.db.scalars(
             select(Chapter)
             .where(Chapter.narrative_status == status)
             .order_by(Chapter.id)
-        )
-        return list(result)
+        )).all()
+        
 
     async def list_by_visual_status(self, status: str) -> list[Chapter]:
-        result = await self.db.scalars(
+        return( await self.db.scalars(
             select(Chapter)
             .where(Chapter.visual_status == status)
             .order_by(Chapter.id)
-        )
-        return list(result)
+        )).all()
+        
 
     async def next_number(self, season_id: int) -> int:
         current = await self.db.scalar(

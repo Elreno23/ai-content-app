@@ -70,12 +70,12 @@ class CharacterRepository(BaseCharacterRepository):
         )
 
     async def list_by_series(self, series_id: int) -> list[Character]:
-        result = await self.db.scalars(
+        return (await self.db.scalars(
             select(Character)
             .where(Character.series_id == series_id)
             .order_by(Character.name)
-        )
-        return list(result)
+        )).all()
+        
 
     async def delete(self, character_id: int) -> bool:
         character = await self.get(character_id)

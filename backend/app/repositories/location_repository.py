@@ -67,12 +67,12 @@ class LocationRepository(BaseLocationRepository):
         )
 
     async def list_by_series(self, series_id: int) -> list[Location]:
-        result = await self.db.scalars(
+        return (await self.db.scalars(
             select(Location)
             .where(Location.series_id == series_id)
             .order_by(Location.name)
-        )
-        return list(result)
+        )).all()
+        
 
     async def delete(self, location_id: int) -> bool:
         location = await self.get(location_id)

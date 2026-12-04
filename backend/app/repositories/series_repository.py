@@ -65,8 +65,8 @@ class SeriesRepository(BaseSeriesRepository):
         return await self.db.get(Series, series_id)
 
     async def list_all(self) -> list[Series]:
-        result = await self.db.scalars(select(Series).order_by(Series.id))
-        return list(result)
+        return (await self.db.scalars(select(Series).order_by(Series.id))).all()
+        
 
     async def update(
         self,

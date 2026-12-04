@@ -44,10 +44,10 @@ class BeatRepository(BaseBeatRepository):
         return await self.db.get(Beat, beat_id)
 
     async def list_by_scene(self, scene_id: int) -> list[Beat]:
-        result = await self.db.scalars(
+        return (await self.db.scalars(
             select(Beat).where(Beat.scene_id == scene_id).order_by(Beat.number)
-        )
-        return list(result)
+        )).all()
+        
 
     async def next_number(self, scene_id: int) -> int:
         current = await self.db.scalar(

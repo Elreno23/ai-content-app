@@ -49,7 +49,7 @@ class EventRepository(BaseEventRepository):
         return event
 
     async def list_by_chapter(self, chapter_id: int) -> list[Event]:
-        result = await self.db.scalars(
+        return( await self.db.scalars(
             select(Event).where(Event.chapter_id == chapter_id).order_by(Event.id)
-        )
-        return list(result)
+        )).all()
+        

@@ -40,10 +40,10 @@ class ShotRepository(BaseShotRepository):
         return await self.db.get(Shot, shot_id)
 
     async def list_by_beat(self, beat_id: int) -> list[Shot]:
-        result = await self.db.scalars(
+        return( await self.db.scalars(
             select(Shot).where(Shot.beat_id == beat_id).order_by(Shot.number)
-        )
-        return list(result)
+        )).all()
+        
 
     async def next_number(self, beat_id: int) -> int:
         current = await self.db.scalar(

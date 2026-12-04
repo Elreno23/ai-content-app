@@ -52,9 +52,9 @@ class RelationshipRepository(BaseRelationshipRepository):
         return rel
 
     async def list_by_series(self, series_id: int) -> list[CharacterRelationship]:
-        result = await self.db.scalars(
+        return (await self.db.scalars(
             select(CharacterRelationship).where(
                 CharacterRelationship.series_id == series_id
             )
-        )
-        return list(result)
+        )).all()
+        

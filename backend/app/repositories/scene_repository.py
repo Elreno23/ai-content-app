@@ -61,12 +61,12 @@ class SceneRepository(BaseSceneRepository):
         return await self.db.get(Scene, scene_id)
 
     async def list_by_chapter(self, chapter_id: int) -> list[Scene]:
-        result = await self.db.scalars(
+        return (await self.db.scalars(
             select(Scene)
             .where(Scene.chapter_id == chapter_id)
             .order_by(Scene.number)
-        )
-        return list(result)
+        )).all()
+        
 
     async def next_number(self, chapter_id: int) -> int:
         current = await self.db.scalar(
