@@ -20,7 +20,8 @@ from app.repositories.generation_repository import GenerationRepository
 from app.repositories.shot_repository import ShotRepository
 from app.services.ai.visual_bridge import ComfyUIBridge, WorkflowConfig
 from app.services.narrative.generation_service import GenerationService
-from app.services.narrative.visual_service import VisualService, truncate_by_commas
+from app.services.ai.prompt_utils import truncate_by_commas
+from app.services.narrative.visual_service import VisualService
 
 from tests.test_h3_1_structure import (  # noqa: F401
     fresh,

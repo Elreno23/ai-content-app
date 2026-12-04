@@ -23,29 +23,12 @@ from app.repositories.generation_repository import GenerationRepository
 from app.repositories.scene_repository import SceneRepository
 from app.repositories.shot_repository import ShotRepository
 from app.services.ai.base_ai import BaseAIProvider
+from app.services.ai.prompt_utils import truncate_by_commas
 from app.services.ai.visual_bridge import ComfyUIBridge
 
 logger = logging.getLogger(__name__)
 
 FALLBACK_STYLE_SUFFIX = "cinematic composition, dramatic lighting, detailed"
-
-
-def truncate_by_commas(prompt: str, token_limit: int | None) -> str:
-    """Recorta por límites de coma hasta una estimación <= token_limit."""
-    if token_limit is None:
-        return prompt
-    words = prompt.split()
-    if int(len(words) * 1.3) <= token_limit:
-        return prompt
-    kept: list[str] = []
-    count = 0.0
-    for part in prompt.split(", "):
-        part_words = len(part.split())
-        if count + part_words * 1.3 > token_limit and kept: 
-            break
-        kept.append(part)
-        count += part_words * 1.3
-    return ", ".join(kept).rstrip(", ")
 
 
 @dataclass
