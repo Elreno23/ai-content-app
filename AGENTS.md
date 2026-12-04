@@ -110,6 +110,8 @@ declarando la deuda técnica.
 
 La documentación del proyecto forma parte de su arquitectura y debe mantenerse sincronizada con el código, los contratos y el comportamiento real del sistema.
 
+El mantenimiento documental es una responsabilidad transversal del desarrollo, pero debe ser proporcional al impacto de cada cambio. No debe convertirse en un objetivo independiente que retrase innecesariamente la implementación, las pruebas o la validación del software.
+
 ### 8.1 Actualización obligatoria
 
 Cuando un cambio afecte a información documentada, identifica y actualiza los archivos correspondientes dentro del mismo bloque de trabajo.
