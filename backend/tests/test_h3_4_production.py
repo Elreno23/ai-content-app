@@ -399,3 +399,22 @@ def test_bridge_without_negative_node(tmp_path):
     submission = bridge.build_submission("positivo")
     assert "77" not in submission.workflow_snapshot["prompt"]
     assert bridge.prompt_token_limit is None
+
+
+def test_over_limit_llm_prompt_truncated_before_persist_and_dispatch(fresh):
+    """El prompt del LLM que excede el límite del workflow llega truncado y
+    COHERENTE entre Generation.prompt_text y el workflow snapshot (nodo P)."""
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            shot_id, _ = await _seed_approved_chapter_with_shot(session)
+            long_prompt = ", ".join(["very detailed fragment %d" % i for i in range(60)])
+            provider = LlmImagePromptProvider(image_prompt=long_prompt)
+            visual = VisualService(session, provider, FakeBridge(prompt_token_limit=40))
+            result = await visual.dispatch_shot(shot_id, {"character_appearances": []})
+            gen = result.generation
+            stored = gen.prompt_text
+            injected = gen.workflow_snapshot["prompt"]["P"]["inputs"]["text"]
+            assert stored == injected                      # coherencia persistencia/inyección
+            assert len(stored.split()) * 1.3 <= 40 + 5     # dentro del límite estimado
+            assert stored.startswith("very detailed fragment 0")  # conserva el inicio
+    run(body())

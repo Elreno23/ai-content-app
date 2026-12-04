@@ -201,10 +201,9 @@ class OllamaProvider(BaseAIProvider):
             raise LLMResponseError(
                 f"Respuesta de Ollama sin contenido de texto: {str(data)[:200]}"
             )
-        prompt = prompt.strip().strip('"')
-        if token_limit is not None:
-            prompt = self._truncate_to_tokens(prompt, token_limit)
-        return prompt
+        # Sin truncado: el límite de tokens del workflow lo aplica
+        # VisualService (punto único, ver app/services/ai/prompt_utils.py).
+        return prompt.strip().strip('"')
 
     def _image_prompt_instruction(
         self, beat_text: str, visual_context: dict, token_limit: int | None
@@ -224,17 +223,3 @@ Escribe un prompt de generación de imagen para Stable Diffusion en inglés:
 - {limit_line}
 - Devuelve SOLO el prompt, sin comillas ni explicaciones."""
 
-    def _truncate_to_tokens(self, prompt: str, token_limit: int) -> str:
-        """Recorta por límites de coma hasta una estimación <= token_limit."""
-        words = prompt.split()
-        if int(len(words) * 1.3) <= token_limit:
-            return prompt
-        kept: list[str] = []
-        count = 0
-        for part in prompt.split(", "):
-            part_words = len(part.split())
-            if count + part_words * 1.3 > token_limit and kept:
-                break
-            kept.append(part)
-            count += part_words * 1.3
-        return ", ".join(kept).rstrip(", ")

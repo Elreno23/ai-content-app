@@ -41,7 +41,7 @@ def truncate_by_commas(prompt: str, token_limit: int | None) -> str:
     count = 0.0
     for part in prompt.split(", "):
         part_words = len(part.split())
-        if count + part_words * 1.3 > token_limit and kept:
+        if count + part_words * 1.3 > token_limit and kept: 
             break
         kept.append(part)
         count += part_words * 1.3
@@ -126,7 +126,6 @@ class VisualService:
                 "Fallback determinista para el shot %s: %s", shot.id, e
             )
             prompt = self._deterministic_prompt(shot, visual_context)
-            prompt = truncate_by_commas(prompt, token_limit)
         return truncate_by_commas(prompt, token_limit)
 
     async def dispatch_shot(
@@ -152,11 +151,8 @@ class VisualService:
         if use_llm_prompt:
             prompt_text = await self._image_prompt(shot, visual_context)
         else:
-            prompt_text = truncate_by_commas(
-                self._deterministic_prompt(shot, visual_context),
-                self.bridge.prompt_token_limit,
-            )
-        seed = random.randint(0, 2**48)
+            prompt_text = self._deterministic_prompt(shot, visual_context)
+        seed = random.randint(0, 2**48) #QUEREMOS SEMILLA FIJA?
         submission = await self.bridge.submit_prompt(prompt_text, seed=seed)
         attempt = await self.generation_repo.next_attempt_number(shot.id)
         generation = await self.generation_repo.create(
