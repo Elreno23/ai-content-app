@@ -95,7 +95,7 @@ Al terminar cada bloque presenta:
 - Explicación didáctica de los cambios importantes.
 
 Además: cada vez que se ejecuten decisiones arquitectónicas (nuevas, implícitas o
-correcciones aplicadas durante la ejecución), actualizar `docs/ARCHITECTURE_DECISIONS.md`
+correcciones aplicadas durante la ejecución), actualizar `decisions/DECISIONS.md`
 con su razonamiento, alternativas consideradas y consecuencias, manteniendo la
 distinción entre decisiones aprobadas, implícitas y pendientes.
 
@@ -106,7 +106,73 @@ necesarias de diseño), 5) conceptos y terminología nuevos definidos, 6) ejempl
 práctico — basada en el código real, distinguiendo lo implementado de lo previsto y
 declarando la deuda técnica.
 
-## 8. Comunicación
+## 8. Mantenimiento y coherencia documental
+
+La documentación del proyecto forma parte de su arquitectura y debe mantenerse sincronizada con el código, los contratos y el comportamiento real del sistema.
+
+### 8.1 Actualización obligatoria
+
+Cuando un cambio afecte a información documentada, identifica y actualiza los archivos correspondientes dentro del mismo bloque de trabajo.
+
+Esto incluye, cuando corresponda:
+
+- `SPEC.md`: arquitectura general, componentes, responsabilidades y flujos.
+- `DATA_MODEL.md`: entidades, relaciones, estados, restricciones y persistencia.
+- `RULES.md`: reglas de negocio, validaciones y comportamiento del motor.
+- `schemas/*.json`: contratos de entrada y salida del LLM.
+- `decisions/DECISIONS.md`: decisiones arquitectónicas nuevas, modificadas o sustituidas.
+- `decisions/EQUIVALENCE_TABLE.md`: correspondencias cuando cambien identificadores o nomenclaturas.
+- Documentación técnica adicional relacionada con el componente modificado.
+
+No actualices documentos que no se vean afectados.
+
+### 8.2 Detección del impacto documental
+
+Antes de implementar un cambio:
+
+1. Identifica qué documentación existente describe el comportamiento que se va a modificar.
+2. Comprueba si esa documentación sigue siendo correcta.
+3. Incluye las actualizaciones documentales necesarias en el plan de implementación.
+4. Si el cambio introduce una nueva responsabilidad, contrato, entidad, estado o flujo, determina qué documentos deben reflejarlo.
+
+### 8.3 Sincronización con la implementación
+
+La documentación debe describir el comportamiento real, no únicamente el diseño previsto.
+
+Distingue siempre entre:
+
+- **IMPLEMENTADO:** existe en el código y ha sido verificado.
+- **APROBADO-PENDIENTE:** está decidido, pero todavía no implementado.
+- **PROPUESTO:** es una alternativa o mejora aún no aprobada.
+- **DEUDA TÉCNICA:** limitación conocida que permanece pendiente.
+
+No documentes como implementada una funcionalidad que solo esté planificada.
+
+### 8.4 Contratos y modelos de datos
+
+Cuando se modifiquen estructuras de datos, modelos Pydantic, entidades SQLAlchemy, relaciones, estados o formatos intercambiados con el LLM:
+
+- Comprueba si los contratos JSON correspondientes necesitan actualizarse.
+- Comprueba si los parsers y validadores siguen siendo coherentes.
+- Comprueba si la documentación del modelo de datos refleja los cambios.
+- Identifica posibles incompatibilidades con datos o componentes existentes.
+
+No modifiques automáticamente contratos o modelos si no existe una necesidad real.
+
+### 8.5 Verificación documental
+
+Al finalizar cada bloque:
+
+1. Comprueba que los documentos afectados reflejan el código implementado.
+2. Busca referencias obsoletas a nombres, rutas, estados, métodos o componentes modificados.
+3. Verifica que los contratos documentados coinciden con los contratos reales.
+4. Informa de los documentos actualizados y de aquellos que no necesitaron cambios.
+
+La actualización documental forma parte del bloque autorizado de implementación cuando esté expresamente incluida en su alcance. Si no estaba contemplada, inclúyela en el plan y solicita autorización antes de modificarla.
+
+Nunca cambies documentación histórica para hacerla coincidir artificialmente con el estado actual. Conserva la trazabilidad de las decisiones anteriores y registra cuándo fueron sustituidas.
+
+## 9. Comunicación
 
 Sé preciso y eficiente.
 No repitas explicaciones ya comprendidas.

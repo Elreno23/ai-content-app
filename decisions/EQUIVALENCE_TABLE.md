@@ -1,0 +1,107 @@
+# EQUIVALENCE_TABLE.md — Mapa de identificadores
+
+> Trazabilidad de la reorganización documental: identificadores antiguos → nuevos.
+> Los documentos de `history/` conservan la nomenclatura original con nota de cabecera.
+
+## Documentos
+
+| Antiguo | Nuevo |
+|---|---|
+| SYSTEM_SPEC.md | SPEC.md (reescrito) |
+| STATE_MODEL.md | DATA_MODEL.md (fusionado) |
+| ENGINE_RULES.md | RULES.md |
+| ACTIONS_SCHEMA.json | backend/app/schemas/actions.schema.json |
+| CHAPTER_SCHEMA.json | backend/app/schemas/chapter.schema.json |
+| docs/ARCHITECTURE_DECISIONS.md | decisions/DECISIONS.md |
+| docs/P0.1_LLM_ERROR_CONTRACT.md | history/FIX-01_llm_error_contract.md |
+| docs/P0.2_COMFYUI_INTEGRATION.md | history/FIX-02_comfyui_integration.md |
+| docs/P0.3_ALEMBIC_CREDENTIALS.md | history/FIX-03_alembic_credentials.md |
+| docs/H3.1_PLAN.md | history/M1_structure_plan.md |
+| docs/H3.2_PLAN.md | history/M2_narrative_plan.md |
+| docs/H3.3_PLAN.md | history/M3_world_state_plan.md |
+| docs/H3.4_PLAN.md | history/M4_production_plan.md |
+
+## Bloques correctivos
+
+| Antiguo | Nuevo |
+|---|---|
+| P0.1 | FIX-01 |
+| P0.2 | FIX-02 |
+| P0.3 | FIX-03 |
+
+## Hitos de implementación
+
+| Antiguo | Nuevo |
+|---|---|
+| H3.1 | M1 |
+| H3.2 | M2 |
+| H3.3 | M3 |
+| H3.4 | M4 |
+
+Los siguientes identificadores de hito (M5 en adelante) se asignarán únicamente
+cuando exista un paquete de trabajo aprobado.
+
+## Hallazgos de auditoría (viven solo en history/FIX-02)
+
+| Antiguo | Nuevo |
+|---|---|
+| H1 (protocolo incorrecto) | FIND-1 |
+| H2 (inyección en nodo negativo) | FIND-2 |
+| H3 (contrato de errores del bridge) | FIND-3 |
+
+## Decisiones del log (38: orden del documento)
+
+| Antiguo (§) | DEC | Tema | Estado |
+|---|---|---|---|
+| 1.1 | DEC-001 | Tres planos separados | Aprobada |
+| 1.2 | DEC-002 | Servicios independientes de FastAPI | Aprobada |
+| 1.3 | DEC-003 | El LLM no accede a la BD | Aprobada |
+| 2.1 | DEC-004 | Jerarquía con contención | Aprobada |
+| 2.2 | DEC-005 | Planificación = capítulos reales | Aprobada |
+| 2.3 | DEC-006 | Tabla `narrative` como histórico | **SUPERSEDED** (ver DEC-039, migración 0004) |
+| 2.4 | DEC-007 | PKs SERIAL | Implícita |
+| 3.1 | DEC-008 | relationship() + back_populates | Aprobada |
+| 3.2 | DEC-009 | lazy="selectin" | Aprobada |
+| 3.3 | DEC-010 | passive_deletes True→"all" | Implícita → elevada (DEC-019) |
+| 3.4 | DEC-011 | Sin ORM-cascade | Aprobada |
+| 4.1 | DEC-012 | Repositorios | Aprobada |
+| 4.2 | DEC-013 | Interfaces abstractas | Aprobada |
+| 5.1 | DEC-014 | Commit en el servicio | Aprobada |
+| 7.1 | DEC-015 | Filosofía de restricciones | Aprobada |
+| 7.2 | DEC-016 | CHECK de status aplazado | Aprobada |
+| 11.1 | DEC-017 | Dos ejes de estado (resuelve P6) | Aprobada |
+| 11.2 | DEC-018 | Sin clase Unit of Work | Aprobada |
+| 11.3 | DEC-019 | passive_deletes="all" | Aprobada |
+| 11.4 | DEC-020 | generate_chapter_structure | Aprobada |
+| 11.5 | DEC-021 | Límites de capítulo (6/5) | Aprobada |
+| 11.6 | DEC-022 | Canal HTTP único | Aprobada |
+| 11.7 | DEC-023 | Eliminación del pipeline histórico | Aprobada |
+| 11.8 | DEC-024 | Lección metadata vacía | Implícita |
+| 12.1 | DEC-025 | P1 taxonomía abierta | Aprobada |
+| 12.2 | DEC-026 | P2 nombres→FK | Aprobada |
+| 12.3 | DEC-027 | P3 rechazo parcial | Aprobada |
+| 12.4 | DEC-028 | P9 sin altas por LLM | Aprobada |
+| 12.5 | DEC-029 | P10 snapshot híbrido | Aprobada |
+| 12.6 | DEC-030 | Eventos en la llamada del capítulo | Aprobada |
+| 12.7 | DEC-031 | Eventos en develop | Aprobada |
+| 12.8 | DEC-032 | Hallazgos H3.3 | Implícita |
+| 12.9 | DEC-033 | Eventos en develop hasta H3.5 | Aprobada |
+| 13.1 | DEC-034 | Prompt de imagen: LLM + fallback | Aprobada |
+| 14.1 | DEC-035 | Desacoplamiento de SD1.5 | Aprobada |
+| 14.2 | DEC-036 | Prompt LLM con fallback | Aprobada |
+| 14.3 | DEC-037 | Estados de Generation y visual_status | Aprobada |
+| 14.4 | DEC-038 | Coherencia modelo↔migraciones | Implícita |
+
+El siguiente identificador disponible es **DEC-040** (DEC-039 reservado a la
+eliminación de los datos históricos, registrada al final de DECISIONS.md).
+
+## Decisiones pendientes
+
+| Antiguo | Nuevo | Tema |
+|---|---|---|
+| P4 | OPEN-01 | Versionado de planificaciones |
+| P5 | OPEN-02 | Límite por defecto de capítulos (propuesta: 20) |
+| P6-b | OPEN-03 | Re-apertura de capítulos aprobados |
+| P7 | OPEN-04 | Consistencia visual (niveles con imagen de referencia) |
+| P8 | OPEN-05 | Pipeline de vídeo |
+| visual_context (A+B vs C) | OPEN-06 | Construcción del contexto visual |

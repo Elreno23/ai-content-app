@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ai-content/actions_schema.json",
+  "title": "Propuestas de acontecimientos del LLM (propose_validate)",
+  "description": "Contrato de salida del LLM para propuestas estructuradas de acontecimientos, que el backend valida antes de persistir (decision aprobada: propose_validate). ESTADO: diseno aprobado en su estructura general; la taxonomia de tipos y el mecanismo de referencia a personajes estan PENDIENTES de aprobacion (ver campo 'x_pending_decisions'). Este schema NO es implementado todavia (H3 no ha sido ejecutado).",
+  "type": "object",
+  "required": [
+    "proposals"
+  ],
+  "properties": {
+    "proposals": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Conjunto de acontecimientos que el LLM propone registrar tras el desarrollo de un capitulo. El backend valida cada propuesta de forma independiente; una propuesta invalida se rechaza sin invalidar necesariamente el resto (semaforica de rechazo parcial PENDIENTE de aprobacion).",
+      "items": {
+        "$ref": "#/$defs/eventProposal"
+      }
+    }
+  },
+  "$defs": {
+    "eventProposal": {
+      "type": "object",
+      "required": [
+        "type",
+        "description"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Tipo de acontecimiento. PENDIENTE: la taxonomia (enum cerrado o convencion de nomenclatura) no ha sido aprobada. Mientras tanto se acepta cualquier string no vacio y el backend registrara el valor sin validar contra un enum.",
+          "examples": [
+            "CHARACTER_ACTION",
+            "RELATIONSHIP_CHANGE",
+            "OBJECT_INTRODUCED",
+            "LOCATION_CHANGE"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Descripcion del acontecimiento en lenguaje natural estructurado: que ocurrio, en tiempo pasado, de forma verificable contra el texto narrativo del capitulo."
+        },
+        "characters": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Personajes implicados. PENDIENTE: el mecanismo de referencia (por nombre del personaje o por identificador de entidad) no ha sido aprobado. El backend validara contra el conjunto de personajes existentes cuando el mecanismo este definido; mientras tanto la validacion sera de no-vacio si el campo esta presente."
+        },
+        "location": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Ubicacion donde ocurre el acontecimiento, si aplica. PENDIENTE: mismo mecanismo de referencia que 'characters'."
+        },
+        "notes": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Contexto adicional no estructurado para auditoria humana. No se usa para continuidad automatica."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "x_pending_decisions": {
+    "summary": "Decisiones resueltas (DEC-025..029): taxonomia abierta (convencion VERBO_OBJETO), referencia por nombre mapeada a ID al persistir, rechazo parcial, el LLM no crea entidades nuevas. Pendientes restantes: decisions/EQUIVALENCE_TABLE.md (OPEN-01..06) y RULES.md.",
+    "pending": [
+      "Campos de estado resultante (delta) que el backend derivaria para el WorldStateSnapshot (mecanismo P10 aprobado: hibrido)."
+    ]
+  },
+  "x_current_state_note": "Los acontecimientos viajan DENTRO de la respuesta del capitulo (DEC-030: backend/app/schemas/chapter.schema.json extendido con 'events', misma llamada LLM). Este documento sigue siendo la definicion canonica de la forma de cada propuesta; el shape se replica/embede en chapter.schema.json y su validador ejecutable es backend/app/schemas/parsers/chapter_parser.py. El pipeline historico LlmResponse fue eliminado (DEC-023)."
+}
