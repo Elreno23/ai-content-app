@@ -92,6 +92,7 @@ class VisualService:
                 await self.db.commit()
                 tx_commit("chapter", chapter.id, "shot.create")
             except Exception as e:
+                await self.db.rollback()
                 tx_rollback("chapter", chapter.id, "shot.create",
                             error=type(e).__name__)
                 raise
