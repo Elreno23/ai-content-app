@@ -5,7 +5,6 @@ import httpx
 from pydantic import ValidationError
 
 from app.core.logging import log_op
-
 from app.core.exceptions import (
     LLMConnectionError,
     LLMResponseError,
@@ -18,7 +17,9 @@ logger = logging.getLogger(__name__)
 
 MODEL_NAME = "qwen-local"
 OLLAMA_CHAT_URL = "http://127.0.0.1:11434/api/chat"
-# Valores respaldados por el experimento de evaluación (4/4 runs válidos).
+
+# Pipeline de capítulos (H3.2): valores respaldados por el experimento de
+# evaluación (4/4 runs válidos con qwen-local + think:false).
 GENERATION_OPTIONS = {
     "num_ctx": 8192,
     "num_predict": 4096,
@@ -40,133 +41,133 @@ class OllamaProvider(BaseAIProvider):
             "llm.call", call="chapter_structure",
             model=MODEL_NAME, output="chapter_structure",
         ):
-            return await self._generate_chapter_structure(prompt)
+            payload = {
+                "model": MODEL_NAME,
+                "messages": [{"role": "user", "content": prompt}],
+                "format": "json",
+                "stream": False,
+                # qwen-local (Qwen3.5-9B) es un modelo "thinking" (capacidad
+                # declarada en /api/show): sin este flag consume todo el
+                # presupuesto de tokens en razonamiento y devuelve content vacío.
+                "think": False,
+                "options": dict(GENERATION_OPTIONS),
+            }
+            try:
+                async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+                    response = await client.post(
+                        OLLAMA_CHAT_URL,
+                        json=payload,
+                        headers={"Content-Type": "application/json"},
+                    )
+            except httpx.TimeoutException as e:
+                raise LLMTimeoutError(
+                    "Ollama tardó demasiado en generar el capítulo."
+                ) from e
+            except httpx.ConnectError as e:
+                raise LLMConnectionError(
+                    "No se pudo conectar con Ollama. ¿Está el servidor levantado?"
+                ) from e
+            except httpx.HTTPError as e:
+                raise LLMConnectionError(
+                    f"Fallo de red contra Ollama: {e}"
+                ) from e
 
-    async def _generate_chapter_structure(self, prompt: str) -> ChapterStructure:
-        payload = {
-            "model": MODEL_NAME,
-            "messages": [{"role": "user", "content": prompt}],
-            "format": "json",
-            "stream": False,
-            # qwen-local (Qwen3.5-9B) es un modelo "thinking" (capacidad
-            # declarada en /api/show): sin este flag consume todo el
-            # presupuesto de tokens en razonamiento y devuelve content vacío.
-            "think": False,
-            "options": dict(GENERATION_OPTIONS),
-        }
-        try:
-            async with httpx.AsyncClient(timeout=TIMEOUT) as client:
-                response = await client.post(
-                    OLLAMA_CHAT_URL,
-                    json=payload,
-                    headers={"Content-Type": "application/json"},
+            if response.status_code != 200:
+                raise LLMResponseError(
+                    f"Error en Ollama (status {response.status_code}): "
+                    f"{response.text[:200]}"
                 )
-        except httpx.TimeoutException as e:
-            raise LLMTimeoutError(
-                "Ollama tardó demasiado en generar el capítulo."
-            ) from e
-        except httpx.ConnectError as e:
-            raise LLMConnectionError(
-                "No se pudo conectar con Ollama. ¿Está el servidor levantado?"
-            ) from e
-        except httpx.HTTPError as e:
-            raise LLMConnectionError(f"Fallo de red contra Ollama: {e}") from e
 
-        if response.status_code != 200:
-            raise LLMResponseError(
-                f"Error en Ollama (status {response.status_code}): "
-                f"{response.text[:200]}"
-            )
+            try:
+                data = response.json()
+            except ValueError as e:
+                raise LLMResponseError(
+                    "La respuesta de Ollama no es un JSON válido"
+                ) from e
 
-        try:
-            data = response.json()
-        except ValueError as e:
-            raise LLMResponseError(
-                "La respuesta de Ollama no es un JSON válido"
-            ) from e
+            if "message" not in data:
+                raise LLMResponseError(
+                    f"Respuesta de Ollama inesperada: {str(data)[:200]}"
+                )
 
-        if "message" not in data:
-            raise LLMResponseError(
-                f"Respuesta de Ollama inesperada: {str(data)[:200]}"
-            )
+            raw_json = data["message"].get("content")
+            if not isinstance(raw_json, str) or not raw_json:
+                raise LLMResponseError(
+                    f"Respuesta de Ollama sin contenido de texto: {str(data)[:200]}"
+                )
 
-        raw_json = data["message"].get("content")
-        if not isinstance(raw_json, str) or not raw_json:
-            raise LLMResponseError(
-                f"Respuesta de Ollama sin contenido de texto: {str(data)[:200]}"
-            )
-
-        try:
-            output = ChapterOutput.model_validate_json(raw_json)
-            return output.chapter
-        except ValidationError as e:
-            logger.error("Pydantic falló al validar el capítulo del LLM: %s", e)
-            logger.error("Texto crudo del LLM: %s", raw_json)
-            raise LLMResponseError(
-                "El LLM produjo un capítulo que no cumple CHAPTER_SCHEMA",
-                raw_detail=raw_json,
-            ) from e
+            try:
+                output = ChapterOutput.model_validate_json(raw_json)
+                return output.chapter
+            except ValidationError as e:
+                logger.error(
+                    "Pydantic falló al validar el capítulo del LLM: %s", e
+                )
+                logger.error("Texto crudo del LLM: %s", raw_json)
+                raise LLMResponseError(
+                    "El LLM produjo un capítulo que no cumple CHAPTER_SCHEMA",
+                    raw_detail=raw_json,
+                ) from e
 
     async def generate_rolling_summary(self, prompt: str) -> str:
         with log_op(
             "llm.call", call="rolling_summary",
             model=MODEL_NAME, output="text",
         ):
-            return await self._generate_rolling_summary(prompt)
+            payload = {
+                "model": MODEL_NAME,
+                "messages": [{"role": "user", "content": prompt}],
+                "stream": False,
+                "think": False,
+                "options": {**GENERATION_OPTIONS, "num_predict": 1024},
+            }
+            try:
+                async with httpx.AsyncClient(timeout=SUMMARY_TIMEOUT) as client:
+                    response = await client.post(
+                        OLLAMA_CHAT_URL,
+                        json=payload,
+                        headers={"Content-Type": "application/json"},
+                    )
+            except httpx.TimeoutException as e:
+                raise LLMTimeoutError(
+                    "Ollama tardó demasiado en generar el resumen rodante."
+                ) from e
+            except httpx.ConnectError as e:
+                raise LLMConnectionError(
+                    "No se pudo conectar con Ollama. ¿Está el servidor levantado?"
+                ) from e
+            except httpx.HTTPError as e:
+                raise LLMConnectionError(
+                    f"Fallo de red contra Ollama: {e}"
+                ) from e
 
-    async def _generate_rolling_summary(self, prompt: str) -> str:
-        payload = {
-            "model": MODEL_NAME,
-            "messages": [{"role": "user", "content": prompt}],
-            "stream": False,
-            "think": False,
-            "options": {**GENERATION_OPTIONS, "num_predict": 1024},
-        }
-        try:
-            async with httpx.AsyncClient(timeout=SUMMARY_TIMEOUT) as client:
-                response = await client.post(
-                    OLLAMA_CHAT_URL,
-                    json=payload,
-                    headers={"Content-Type": "application/json"},
+            if response.status_code != 200:
+                raise LLMResponseError(
+                    f"Error en Ollama (status {response.status_code}): "
+                    f"{response.text[:200]}"
                 )
-        except httpx.TimeoutException as e:
-            raise LLMTimeoutError(
-                "Ollama tardó demasiado en generar el resumen rodante."
-            ) from e
-        except httpx.ConnectError as e:
-            raise LLMConnectionError(
-                "No se pudo conectar con Ollama. ¿Está el servidor levantado?"
-            ) from e
-        except httpx.HTTPError as e:
-            raise LLMConnectionError(f"Fallo de red contra Ollama: {e}") from e
 
-        if response.status_code != 200:
-            raise LLMResponseError(
-                f"Error en Ollama (status {response.status_code}): "
-                f"{response.text[:200]}"
-            )
+            try:
+                data = response.json()
+            except ValueError as e:
+                raise LLMResponseError(
+                    "La respuesta de Ollama no es un JSON válido"
+                ) from e
 
-        try:
-            data = response.json()
-        except ValueError as e:
-            raise LLMResponseError(
-                "La respuesta de Ollama no es un JSON válido"
-            ) from e
+            if "message" not in data:
+                raise LLMResponseError(
+                    f"Respuesta de Ollama inesperada: {str(data)[:200]}"
+                )
 
-        if "message" not in data:
-            raise LLMResponseError(
-                f"Respuesta de Ollama inesperada: {str(data)[:200]}"
-            )
-
-        summary = data["message"].get("content")
-        if not isinstance(summary, str) or not summary.strip():
-            raise LLMResponseError(
-                f"Respuesta de Ollama sin contenido de texto: {str(data)[:200]}"
-            )
-        summary = summary.strip()
-        if len(summary) > 2000:
-            summary = summary[:2000]
-        return summary
+            summary = data["message"].get("content")
+            if not isinstance(summary, str) or not summary.strip():
+                raise LLMResponseError(
+                    f"Respuesta de Ollama sin contenido de texto: {str(data)[:200]}"
+                )
+            summary = summary.strip()
+            if len(summary) > 2000:
+                summary = summary[:2000]
+            return summary
 
     async def generate_image_prompt(
         self, beat_text: str, visual_context: dict, token_limit: int | None
@@ -176,68 +177,63 @@ class OllamaProvider(BaseAIProvider):
             model=MODEL_NAME, output="image_prompt",
             token_limit=token_limit,
         ):
-            return await self._generate_image_prompt(
-                beat_text, visual_context, token_limit
-            )
-
-    async def _generate_image_prompt(
-        self, beat_text: str, visual_context: dict, token_limit: int | None
-    ) -> str:
-        payload = {
-            "model": MODEL_NAME,
-            "messages": [{"role": "user", "content": self._image_prompt_instruction(
-                beat_text, visual_context, token_limit
-            )}],
-            "stream": False,
-            "think": False,
-            "options": {**GENERATION_OPTIONS, "num_predict": 300, "temperature": 0.3},
-        }
-        try:
-            async with httpx.AsyncClient(timeout=SUMMARY_TIMEOUT) as client:
-                response = await client.post(
-                    OLLAMA_CHAT_URL,
-                    json=payload,
-                    headers={"Content-Type": "application/json"},
+            payload = {
+                "model": MODEL_NAME,
+                "messages": [{"role": "user", "content": self._image_prompt_instruction(
+                    beat_text, visual_context, token_limit
+                )}],
+                "stream": False,
+                "think": False,
+                "options": {**GENERATION_OPTIONS, "num_predict": 300, "temperature": 0.3},
+            }
+            try:
+                async with httpx.AsyncClient(timeout=SUMMARY_TIMEOUT) as client:
+                    response = await client.post(
+                        OLLAMA_CHAT_URL,
+                        json=payload,
+                        headers={"Content-Type": "application/json"},
+                    )
+            except httpx.TimeoutException as e:
+                raise LLMTimeoutError(
+                    "Ollama tardó demasiado en generar el prompt de imagen."
+                ) from e
+            except httpx.ConnectError as e:
+                raise LLMConnectionError(
+                    "No se pudo conectar con Ollama. ¿Está el servidor levantado?"
+                ) from e
+            except httpx.HTTPError as e:
+                raise LLMConnectionError(
+                    f"Fallo de red contra Ollama: {e}"
+                ) from e
+            if response.status_code != 200:
+                raise LLMResponseError(
+                    f"Error en Ollama (status {response.status_code}): "
+                    f"{response.text[:200]}"
                 )
-        except httpx.TimeoutException as e:
-            raise LLMTimeoutError(
-                "Ollama tardó demasiado en generar el prompt de imagen."
-            ) from e
-        except httpx.ConnectError as e:
-            raise LLMConnectionError(
-                "No se pudo conectar con Ollama. ¿Está el servidor levantado?"
-            ) from e
-        except httpx.HTTPError as e:
-            raise LLMConnectionError(f"Fallo de red contra Ollama: {e}") from e
-        if response.status_code != 200:
-            raise LLMResponseError(
-                f"Error en Ollama (status {response.status_code}): "
-                f"{response.text[:200]}"
-            )
-        try:
-            data = response.json()
-        except ValueError as e:
-            raise LLMResponseError(
-                "La respuesta de Ollama no es un JSON válido"
-            ) from e
-        if "message" not in data:
-            raise LLMResponseError(
-                f"Respuesta de Ollama inesperada: {str(data)[:200]}"
-            )
-        prompt = data["message"].get("content")
-        if not isinstance(prompt, str) or not prompt.strip():
-            raise LLMResponseError(
-                f"Respuesta de Ollama sin contenido de texto: {str(data)[:200]}"
-            )
-        # Sin truncado: el límite de tokens del workflow lo aplica
-        # VisualService (punto único, ver app/services/ai/prompt_utils.py).
-        return prompt.strip().strip('"')
+            try:
+                data = response.json()
+            except ValueError as e:
+                raise LLMResponseError(
+                    "La respuesta de Ollama no es un JSON válido"
+                ) from e
+            if "message" not in data:
+                raise LLMResponseError(
+                    f"Respuesta de Ollama inesperada: {str(data)[:200]}"
+                )
+            prompt = data["message"].get("content")
+            if not isinstance(prompt, str) or not prompt.strip():
+                raise LLMResponseError(
+                    f"Respuesta de Ollama sin contenido de texto: {str(data)[:200]}"
+                )
+            # Sin truncado: el límite de tokens del workflow lo aplica
+            # VisualService (punto único, ver app/services/ai/prompt_utils.py).
+            return prompt.strip().strip('"')
 
     def _image_prompt_instruction(
         self, beat_text: str, visual_context: dict, token_limit: int | None
     ) -> str:
         limit_line = (
-            f"Máximo {token_limit} tokens (~{int(token_limit * 0.75)} palabras)." 
+            f"Máximo {token_limit} tokens (~{int(token_limit * 0.75)} palabras)."
             if token_limit is not None
             else "Sin límite estricto de longitud."
         )
@@ -250,4 +246,3 @@ Escribe un prompt de generación de imagen para Stable Diffusion en inglés:
 - Estructura: sujeto principal, acción congelada, entorno, iluminación, atmósfera, estilo.
 - {limit_line}
 - Devuelve SOLO el prompt, sin comillas ni explicaciones."""
-
