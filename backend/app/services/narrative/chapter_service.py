@@ -13,6 +13,10 @@ from typing import TYPE_CHECKING
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NarrativeStateError
+from app.core.logging import (
+    log_op, log_event, state_change, validation_rejected,
+    tx_commit, tx_rollback,
+)
 from app.models.character import Character
 from app.repositories.beat_repository import BeatRepository
 from app.repositories.character_repository import CharacterRepository
@@ -63,59 +67,79 @@ class ChapterService:
         self.world_state = WorldStateService(db, llm_provider)
 
     async def develop_chapter(self, chapter_id: int) -> ChapterDevelopmentResult:
-        chapter = await self.chapter_repo.get(chapter_id)
-        if chapter is None:
-            raise NarrativeStateError(f"El capítulo {chapter_id} no existe.")
-        if chapter.narrative_status != "planned":
-            raise NarrativeStateError(
-                f"El capítulo {chapter_id} no está en estado 'planned' "
-                f"(estado actual: '{chapter.narrative_status}')."
+        with log_op("chapter.develop", chapter_id=chapter_id, level=logging.INFO) as op:
+            chapter = await self.chapter_repo.get(chapter_id)
+            if chapter is None:
+                raise NarrativeStateError(f"El capítulo {chapter_id} no existe.")
+            if chapter.narrative_status != "planned":
+                raise NarrativeStateError(
+                    f"El capítulo {chapter_id} no está en estado 'planned' "
+                    f"(estado actual: '{chapter.narrative_status}')."
+                )
+            context = await self.context_builder.build_chapter_context(chapter_id)
+            prompt = self._build_development_prompt(context)
+            structure = await self.provider.generate_chapter_structure(prompt)
+            try:
+                season = await self.season_repo.get(chapter.season_id)
+                resolve_warnings = await self._persist_structure(
+                    chapter, structure, season.series_id
+                )
+                events_result = await self.world_state.persist_events(
+                    chapter, season.series_id, structure.events
+                )
+                from_state = chapter.narrative_status
+                chapter.narrative_status = "narrative_complete"
+                state_change("chapter", chapter.id, from_state,
+                             chapter.narrative_status)
+                await self.db.commit()
+                tx_commit("chapter", chapter.id, "chapter.develop")
+            except Exception as e:
+                await self.db.rollback()
+                tx_rollback("chapter", chapter.id, "chapter.develop",
+                            error=type(e).__name__)
+                raise
+            warnings = resolve_warnings + [
+                f"evento rechazado ({r.proposal.type}): {'; '.join(r.reasons)}"
+                for r in events_result.rejected
+            ]
+            op.add(status=chapter.narrative_status,
+                   events_persisted=len(events_result.events),
+                   events_rejected=len(events_result.rejected),
+                   warnings=len(warnings))
+            return ChapterDevelopmentResult(
+                chapter=chapter, events=events_result, warnings=warnings
             )
-        context = await self.context_builder.build_chapter_context(chapter_id)
-        prompt = self._build_development_prompt(context)
-        structure = await self.provider.generate_chapter_structure(prompt)
-        try:
-            season = await self.season_repo.get(chapter.season_id)
-            resolve_warnings = await self._persist_structure(
-                chapter, structure, season.series_id
-            )
-            events_result = await self.world_state.persist_events(
-                chapter, season.series_id, structure.events
-            )
-            chapter.narrative_status = "narrative_complete"
-            await self.db.commit()
-        except Exception:
-            await self.db.rollback()
-            raise
-        warnings = resolve_warnings + [
-            f"evento rechazado ({r.proposal.type}): {'; '.join(r.reasons)}"
-            for r in events_result.rejected
-        ]
-        return ChapterDevelopmentResult(
-            chapter=chapter, events=events_result, warnings=warnings
-        )
 
     async def approve_narrative(self, chapter_id: int) -> ChapterDevelopmentResult:
-        chapter = await self.chapter_repo.get(chapter_id)
-        if chapter is None:
-            raise NarrativeStateError(f"El capítulo {chapter_id} no existe.")
-        if chapter.narrative_status != "narrative_complete":
-            raise NarrativeStateError(
-                f"Solo se puede aprobar un capítulo en estado 'narrative_complete' "
-                f"(estado actual: '{chapter.narrative_status}')."
+        with log_op("chapter.approve", chapter_id=chapter_id, level=logging.INFO) as op:
+            chapter = await self.chapter_repo.get(chapter_id)
+            if chapter is None:
+                raise NarrativeStateError(f"El capítulo {chapter_id} no existe.")
+            if chapter.narrative_status != "narrative_complete":
+                raise NarrativeStateError(
+                    f"Solo se puede aprobar un capítulo en estado 'narrative_complete' "
+                    f"(estado actual: '{chapter.narrative_status}')."
+                )
+            try:
+                snapshot = await self.world_state.freeze_chapter_state(chapter_id)
+                season = await self.season_repo.get(chapter.season_id)
+                rolling = await self.world_state.update_rolling_summary(season.id, chapter)
+                from_state = chapter.narrative_status
+                chapter.narrative_status = "narrative_approved"
+                state_change("chapter", chapter.id, from_state,
+                             chapter.narrative_status)
+                await self.db.commit()
+                tx_commit("chapter", chapter.id, "chapter.approve")
+            except Exception as e:
+                await self.db.rollback()
+                tx_rollback("chapter", chapter.id, "chapter.approve",
+                            error=type(e).__name__)
+                raise
+            op.add(status=chapter.narrative_status,
+                   rolling_chars=len(rolling))
+            return ChapterDevelopmentResult(
+                chapter=chapter, snapshot=snapshot, rolling_summary=rolling
             )
-        try:
-            snapshot = await self.world_state.freeze_chapter_state(chapter_id)
-            season = await self.season_repo.get(chapter.season_id)
-            rolling = await self.world_state.update_rolling_summary(season.id, chapter)
-            chapter.narrative_status = "narrative_approved"
-            await self.db.commit()
-        except Exception:
-            await self.db.rollback()
-            raise
-        return ChapterDevelopmentResult(
-            chapter=chapter, snapshot=snapshot, rolling_summary=rolling
-        )
 
     async def _resolve_name(
         self, series_id: int, kind: str, name: str | None
@@ -127,10 +151,9 @@ class ChapterService:
         if name is None:
             return None, None
         repo = self.character_repo if kind == "character" else self.location_repo
-        label = "personaje" if kind == "character" else "ubicación"
         entity = await repo.find_by_name(series_id, name)
         if entity is None:
-            return None, f"{label} inexistente: '{name}'"
+            return None, f"{kind} inexistente: '{name}'"
         return entity.id, None
 
     async def _persist_structure(
@@ -146,6 +169,8 @@ class ChapterService:
                 series_id, "location", scene_data.location
             )
             if w:
+                validation_rejected("scene.location", scene_data.location, w,
+                                    chapter_id=chapter.id)
                 warnings.append(f"escena {scene_data.number}: {w}")
             scene = await self.scene_repo.create(
                 chapter.id,
@@ -162,6 +187,8 @@ class ChapterService:
                         series_id, "character", name
                     )
                     if w:
+                        validation_rejected("beat.characters", name, w,
+                                            chapter_id=chapter.id)
                         warnings.append(f"beat {scene_data.number}.{beat_data.number}: {w}")
                         continue
                     character = await self.character_repo.get(character_id)

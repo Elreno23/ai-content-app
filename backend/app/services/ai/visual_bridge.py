@@ -6,6 +6,7 @@ from pathlib import Path
 
 import httpx
 
+from app.core.logging import log_op
 from app.core.exceptions import (
     ComfyUIConnectionError,
     ComfyUIResponseError,
@@ -152,102 +153,122 @@ class ComfyUIBridge:
         negative: str | None = None,
         seed: int | None = None,
     ) -> GenerationSubmission:
-        submission = self.build_submission(positive, negative, seed)
-        try:
-            async with httpx.AsyncClient(timeout=60.0) as client:
-                response = await client.post(
-                    f"{self.base_url}/prompt", json=submission.workflow_snapshot
+        with log_op("comfy.submit", level=logging.INFO, seed=seed) as op:
+            submission = self.build_submission(positive, negative, seed)
+            try:
+                async with httpx.AsyncClient(timeout=60.0) as client:
+                    response = await client.post(
+                        f"{self.base_url}/prompt",
+                        json=submission.workflow_snapshot,
+                    )
+            except httpx.TimeoutException as e:
+                raise ComfyUITimeoutError(
+                    "ComfyUI tardó demasiado en aceptar el prompt."
+                ) from e
+            except httpx.ConnectError as e:
+                raise ComfyUIConnectionError(
+                    "No se pudo conectar con ComfyUI. ¿Está el servidor levantado?"
+                ) from e
+            except httpx.HTTPError as e:
+                raise ComfyUIConnectionError(
+                    f"Fallo de red contra ComfyUI: {e}"
+                ) from e
+
+            if response.status_code != 200:
+                raise ComfyUIResponseError(
+                    f"ComfyUI rechazó el prompt (status {response.status_code}): "
+                    f"{response.text[:200]}"
                 )
-        except httpx.TimeoutException as e:
-            raise ComfyUITimeoutError(
-                "ComfyUI tardó demasiado en aceptar el prompt."
-            ) from e
-        except httpx.ConnectError as e:
-            raise ComfyUIConnectionError(
-                "No se pudo conectar con ComfyUI. ¿Está el servidor levantado?"
-            ) from e
-        except httpx.HTTPError as e:
-            raise ComfyUIConnectionError(f"Fallo de red contra ComfyUI: {e}") from e
+            try:
+                data = response.json()
+            except ValueError as e:
+                raise ComfyUIResponseError(
+                    "La respuesta de ComfyUI no es un JSON válido"
+                ) from e
 
-        if response.status_code != 200:
-            raise ComfyUIResponseError(
-                f"ComfyUI rechazó el prompt (status {response.status_code}): "
-                f"{response.text[:200]}"
-            )
-        try:
-            data = response.json()
-        except ValueError as e:
-            raise ComfyUIResponseError(
-                "La respuesta de ComfyUI no es un JSON válido"
-            ) from e
-
-        prompt_id = data.get("prompt_id")
-        if not isinstance(prompt_id, str) or not prompt_id:
-            raise ComfyUIResponseError(
-                f"ComfyUI no devolvió prompt_id: {str(data)[:200]}"
-            )
-        node_errors = data.get("node_errors") or {}
-        if node_errors:
-            raise ComfyUIResponseError(
-                f"ComfyUI reportó errores de nodos: {str(node_errors)[:200]}"
-            )
-        submission.prompt_id = prompt_id
-        return submission
+            prompt_id = data.get("prompt_id")
+            if not isinstance(prompt_id, str) or not prompt_id:
+                raise ComfyUIResponseError(
+                    f"ComfyUI no devolvió prompt_id: {str(data)[:200]}"
+                )
+            node_errors = data.get("node_errors") or {}
+            if node_errors:
+                raise ComfyUIResponseError(
+                    f"ComfyUI reportó errores de nodos: {str(node_errors)[:200]}"
+                )
+            submission.prompt_id = prompt_id
+            op.add(prompt_id=prompt_id, workflow_chars=len(json.dumps(submission.workflow_snapshot)))
+            return submission
 
     async def get_history(self, prompt_id: str) -> dict | None:
         """Historial de una ejecución. None si aún no existe (en cola/render)."""
-        try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                response = await client.get(f"{self.base_url}/history/{prompt_id}")
-        except httpx.TimeoutException as e:
-            raise ComfyUITimeoutError(
-                "ComfyUI tardó demasiado en responder el historial."
-            ) from e
-        except httpx.ConnectError as e:
-            raise ComfyUIConnectionError(
-                "No se pudo conectar con ComfyUI. ¿Está el servidor levantado?"
-            ) from e
-        except httpx.HTTPError as e:
-            raise ComfyUIConnectionError(f"Fallo de red contra ComfyUI: {e}") from e
-        if response.status_code != 200:
-            raise ComfyUIResponseError(
-                f"ComfyUI devolvió status {response.status_code} consultando "
-                f"el historial de {prompt_id}"
-            )
-        try:
-            history = response.json()
-        except ValueError as e:
-            raise ComfyUIResponseError(
-                "La respuesta de historial de ComfyUI no es un JSON válido"
-            ) from e
-        return history.get(prompt_id) if history else None
+        with log_op(
+            "comfy.history", level=logging.DEBUG, comfy_prompt_id=prompt_id
+        ) as op:
+            try:
+                async with httpx.AsyncClient(timeout=30.0) as client:
+                    response = await client.get(
+                        f"{self.base_url}/history/{prompt_id}"
+                    )
+            except httpx.TimeoutException as e:
+                raise ComfyUITimeoutError(
+                    "ComfyUI tardó demasiado en responder el historial."
+                ) from e
+            except httpx.ConnectError as e:
+                raise ComfyUIConnectionError(
+                    "No se pudo conectar con ComfyUI. ¿Está el servidor levantado?"
+                ) from e
+            except httpx.HTTPError as e:
+                raise ComfyUIConnectionError(
+                    f"Fallo de red contra ComfyUI: {e}"
+                ) from e
+            if response.status_code != 200:
+                raise ComfyUIResponseError(
+                    f"ComfyUI devolvió status {response.status_code} consultando "
+                    f"el historial de {prompt_id}"
+                )
+            try:
+                history = response.json()
+            except ValueError as e:
+                raise ComfyUIResponseError(
+                    "La respuesta de historial de ComfyUI no es un JSON válido"
+                ) from e
+            result = history.get(prompt_id) if history else None
+            op.add(found=result is not None)
+            return result
 
     async def get_output(
         self, filename: str, subfolder: str = "", folder_type: str = "temp"
     ) -> bytes:
-        try:
-            async with httpx.AsyncClient(timeout=120.0) as client:
-                response = await client.get(
-                    f"{self.base_url}/view",
-                    params={
-                        "filename": filename,
-                        "subfolder": subfolder,
-                        "type": folder_type,
-                    },
+        with log_op(
+            "comfy.output", level=logging.INFO, filename=filename
+        ) as op:
+            try:
+                async with httpx.AsyncClient(timeout=120.0) as client:
+                    response = await client.get(
+                        f"{self.base_url}/view",
+                        params={
+                            "filename": filename,
+                            "subfolder": subfolder,
+                            "type": folder_type,
+                        },
+                    )
+            except httpx.TimeoutException as e:
+                raise ComfyUITimeoutError(
+                    "ComfyUI tardó demasiado en servir el output."
+                ) from e
+            except httpx.ConnectError as e:
+                raise ComfyUIConnectionError(
+                    "No se pudo conectar con ComfyUI para descargar el output."
+                ) from e
+            except httpx.HTTPError as e:
+                raise ComfyUIConnectionError(
+                    f"Fallo de red contra ComfyUI: {e}"
+                ) from e
+            if response.status_code != 200:
+                raise ComfyUIResponseError(
+                    f"ComfyUI no sirvió el output {filename} "
+                    f"(status {response.status_code})"
                 )
-        except httpx.TimeoutException as e:
-            raise ComfyUITimeoutError(
-                "ComfyUI tardó demasiado en servir el output."
-            ) from e
-        except httpx.ConnectError as e:
-            raise ComfyUIConnectionError(
-                "No se pudo conectar con ComfyUI para descargar el output."
-            ) from e
-        except httpx.HTTPError as e:
-            raise ComfyUIConnectionError(f"Fallo de red contra ComfyUI: {e}") from e
-        if response.status_code != 200:
-            raise ComfyUIResponseError(
-                f"ComfyUI no sirvió el output {filename} "
-                f"(status {response.status_code})"
-            )
-        return response.content
+            op.add(bytes=len(response.content))
+            return response.content

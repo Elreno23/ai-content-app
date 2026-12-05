@@ -4,6 +4,8 @@ import logging
 import httpx
 from pydantic import ValidationError
 
+from app.core.logging import log_op
+
 from app.core.exceptions import (
     LLMConnectionError,
     LLMResponseError,
@@ -34,6 +36,13 @@ class OllamaProvider(BaseAIProvider):
         CHAPTER_SCHEMA. En fallo lanza ``LLMProviderError`` o una subclase.
         Nunca retorna valores de error.
         """
+        with log_op(
+            "llm.call", call="chapter_structure",
+            model=MODEL_NAME, output="chapter_structure",
+        ):
+            return await self._generate_chapter_structure(prompt)
+
+    async def _generate_chapter_structure(self, prompt: str) -> ChapterStructure:
         payload = {
             "model": MODEL_NAME,
             "messages": [{"role": "user", "content": prompt}],
@@ -99,6 +108,13 @@ class OllamaProvider(BaseAIProvider):
             ) from e
 
     async def generate_rolling_summary(self, prompt: str) -> str:
+        with log_op(
+            "llm.call", call="rolling_summary",
+            model=MODEL_NAME, output="text",
+        ):
+            return await self._generate_rolling_summary(prompt)
+
+    async def _generate_rolling_summary(self, prompt: str) -> str:
         payload = {
             "model": MODEL_NAME,
             "messages": [{"role": "user", "content": prompt}],
@@ -153,6 +169,18 @@ class OllamaProvider(BaseAIProvider):
         return summary
 
     async def generate_image_prompt(
+        self, beat_text: str, visual_context: dict, token_limit: int | None
+    ) -> str:
+        with log_op(
+            "llm.call", call="image_prompt",
+            model=MODEL_NAME, output="image_prompt",
+            token_limit=token_limit,
+        ):
+            return await self._generate_image_prompt(
+                beat_text, visual_context, token_limit
+            )
+
+    async def _generate_image_prompt(
         self, beat_text: str, visual_context: dict, token_limit: int | None
     ) -> str:
         payload = {

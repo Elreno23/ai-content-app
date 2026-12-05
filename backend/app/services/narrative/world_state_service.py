@@ -22,6 +22,7 @@ from app.repositories.location_repository import LocationRepository
 from app.repositories.world_state_repository import WorldStateRepository
 from app.schemas.parsers.chapter_parser import EventProposal
 from app.services.ai.base_ai import BaseAIProvider
+from app.core.logging import log_event
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +87,7 @@ class WorldStateService:
             for name in proposal.characters:
                 character = await self.character_repo.find_by_name(series_id, name)
                 if character is None:
-                    reasons.append(f"personaje inexistente: '{name}'")
+                    reasons.append(f"character inexistente: '{name}'")
                 else:
                     characters.append(character)
             location_id = None
@@ -95,12 +96,14 @@ class WorldStateService:
                     series_id, proposal.location
                 )
                 if location is None:
-                    reasons.append(f"ubicación inexistente: '{proposal.location}'")
+                    reasons.append(f"location inexistente: '{proposal.location}'")
                 else:
                     location_id = location.id
             if reasons:
-                logger.warning(
-                    "Propuesta de evento rechazada (%s): %s", proposal.type, reasons
+                log_event(
+                    "validation.rejected", level=logging.WARNING,
+                    kind="event.proposal", proposed_name=proposal.type,
+                    reason="; ".join(reasons), chapter_id=chapter.id,
                 )
                 rejected.append(EventRejection(proposal, reasons))
                 continue

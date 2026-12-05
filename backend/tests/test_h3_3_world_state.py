@@ -162,7 +162,7 @@ def test_persist_events_partial_rejection(fresh):
             assert len(result.events) == 2
             assert len(result.rejected) == 1
             assert result.rejected[0].reasons == [
-                "personaje inexistente: 'PersonajeInexistente'"
+                "character inexistente: 'PersonajeInexistente'"
             ]
             data = result.to_dict()
             assert data["persisted"][0]["characters"] == ["Juan", "Andres"]

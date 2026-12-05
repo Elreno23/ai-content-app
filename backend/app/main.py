@@ -1,6 +1,7 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from app.core.logging import setup_logging
 from app.core.exceptions import (
     ComfyUIConnectionError,
     ComfyUIResponseError,
@@ -11,6 +12,8 @@ from app.core.exceptions import (
     LLMTimeoutError,
     NarrativeStateError,
 )
+
+setup_logging()
 
 app = FastAPI()
 

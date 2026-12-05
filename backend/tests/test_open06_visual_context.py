@@ -125,8 +125,8 @@ def test_scene_location_and_beat_characters_persisted(fresh):
             )).all()
             assert sorted(c.name for c in beats_sc3[0].characters) == ["Andres", "Juan"]
             warnings = " | ".join(result.warnings)
-            assert "ubicación inexistente: 'CocinaInexistente'" in warnings
-            assert "personaje inexistente: 'Fantasma'" in warnings
+            assert "location inexistente: 'CocinaInexistente'" in warnings
+            assert "character inexistente: 'Fantasma'" in warnings
     run(body())
 
 

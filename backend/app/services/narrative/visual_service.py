@@ -14,6 +14,9 @@ from dataclasses import dataclass
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NarrativeStateError
+from app.core.logging import (
+    log_event, log_op, state_change, tx_commit, tx_rollback,
+)
 from app.models.chapter import Chapter
 from app.models.generation import Generation
 from app.models.scene import Scene
@@ -64,26 +67,36 @@ class VisualService:
 
         El capítulo debe estar `narrative_approved` (puerta de H3.4).
         """
-        beat = await self.beat_repo.get(beat_id)
-        if beat is None:
-            raise NarrativeStateError(f"El beat {beat_id} no existe.")
-        scene = await self.db.get(Scene, beat.scene_id)
-        chapter = await self.db.get(Chapter, scene.chapter_id)
-        if chapter.narrative_status != "narrative_approved":
-            raise NarrativeStateError(
-                f"Solo se pueden crear shots de capítulos en estado "
-                f"'narrative_approved' (capítulo {chapter.id}: "
-                f"'{chapter.narrative_status}')."
-            )
-        shot = await self.shot_repo.create(
-            beat_id,
-            await self.shot_repo.next_number(beat_id),
-            description or beat.content,
-        )
-        if chapter.visual_status == "not_started":
-            chapter.visual_status = "visualizing"
-        await self.db.commit()
-        return shot
+        with log_op("shot.create", level=logging.INFO, beat_id=beat_id) as op:
+            beat = await self.beat_repo.get(beat_id)
+            if beat is None:
+                raise NarrativeStateError(f"El beat {beat_id} no existe.")
+            scene = await self.db.get(Scene, beat.scene_id)
+            chapter = await self.db.get(Chapter, scene.chapter_id)
+            if chapter.narrative_status != "narrative_approved":
+                raise NarrativeStateError(
+                    f"Solo se pueden crear shots de capítulos en estado "
+                    f"'narrative_approved' (capítulo {chapter.id}: "
+                    f"'{chapter.narrative_status}')."
+                )
+            try:
+                shot = await self.shot_repo.create(
+                    beat_id,
+                    await self.shot_repo.next_number(beat_id),
+                    description or beat.content,
+                )
+                from_state = chapter.visual_status
+                chapter.visual_status = "visualizing"
+                state_change("chapter", chapter.id, from_state,
+                             chapter.visual_status)
+                await self.db.commit()
+                tx_commit("chapter", chapter.id, "shot.create")
+            except Exception as e:
+                tx_rollback("chapter", chapter.id, "shot.create",
+                            error=type(e).__name__)
+                raise
+            op.add(shot_id=shot.id, visual_status=chapter.visual_status)
+            return shot
 
     async def _build_visual_context(self, shot: Shot) -> dict:
         """Construye el contexto visual desde la BD (A de OPEN-06): apariencias
@@ -122,11 +135,9 @@ class VisualService:
             prompt = await self.provider.generate_image_prompt(
                 shot.description, visual_context, token_limit
             )
-            logger.info("Prompt de imagen generado por LLM (shot %s).", shot.id)
         except Exception as e:
-            logger.warning(
-                "Fallback determinista para el shot %s: %s", shot.id, e
-            )
+            log_event("image_prompt.fallback", level=logging.WARNING,
+                      shot_id=shot.id, reason=str(e)[:200])
             prompt = self._deterministic_prompt(shot, visual_context)
         return truncate_by_commas(prompt, token_limit)
 
@@ -140,30 +151,35 @@ class VisualService:
         Crea un Generation (intento nuevo, nunca sobrescribe) en estado
         'queued' con el snapshot del workflow y los params.
         """
-        shot = await self.shot_repo.get(shot_id)
-        if shot is None:
-            raise NarrativeStateError(f"El shot {shot_id} no existe.")
-        beat, scene, chapter = await self._beat_scene_chapter(shot)
-        if chapter.narrative_status != "narrative_approved":
-            raise NarrativeStateError(
-                f"Solo se pueden despachar shots de capítulos aprobados "
-                f"(capítulo {chapter.id}: '{chapter.narrative_status}')."
+        with log_op("shot.dispatch", shot_id=shot_id) as op:
+            shot = await self.shot_repo.get(shot_id)
+            if shot is None:
+                raise NarrativeStateError(f"El shot {shot_id} no existe.")
+            beat, scene, chapter = await self._beat_scene_chapter(shot)
+            if chapter.narrative_status != "narrative_approved":
+                raise NarrativeStateError(
+                    f"Solo se pueden despachar shots de capítulos aprobados "
+                    f"(capítulo {chapter.id}: '{chapter.narrative_status}')."
+                )
+            visual_context = await self._build_visual_context(shot)
+            if use_llm_prompt:
+                prompt_text = await self._image_prompt(shot, visual_context)
+            else:
+                prompt_text = self._deterministic_prompt(shot, visual_context)
+            seed = random.randint(0, 2**48)  # aleatoria por intento; reproducibilidad via params
+            submission = await self.bridge.submit_prompt(prompt_text, seed=seed)
+            attempt = await self.generation_repo.next_attempt_number(shot.id)
+            generation = await self.generation_repo.create(
+                shot.id,
+                attempt,
+                prompt_text,
+                submission.workflow_snapshot,
+                submission.params,
+                prompt_id=submission.prompt_id,
             )
-        visual_context = await self._build_visual_context(shot)
-        if use_llm_prompt:
-            prompt_text = await self._image_prompt(shot, visual_context)
-        else:
-            prompt_text = self._deterministic_prompt(shot, visual_context)
-        seed = random.randint(0, 2**48)  # aleatoria por intento; reproducibilidad via params
-        submission = await self.bridge.submit_prompt(prompt_text, seed=seed)
-        attempt = await self.generation_repo.next_attempt_number(shot.id)
-        generation = await self.generation_repo.create(
-            shot.id,
-            attempt,
-            prompt_text,
-            submission.workflow_snapshot,
-            submission.params,
-            prompt_id=submission.prompt_id,
-        )
-        await self.db.commit()
-        return DispatchResult(shot=shot, generation=generation)
+            await self.db.commit()
+            tx_commit("generation", generation.id, "shot.dispatch",
+                      attempt=attempt)
+            op.add(attempt=attempt, prompt_id=submission.prompt_id,
+                   status=generation.status, use_llm_prompt=use_llm_prompt)
+            return DispatchResult(shot=shot, generation=generation)
