@@ -38,6 +38,10 @@ Services/ai:
                        + generate_image_prompt (qwen-local, think:false)
   ComfyUIBridge        submit_prompt → prompt_id; get_history; get_output
                        (WorkflowConfig: nodos de inyección, límite de tokens, seed)
+Core/logging          observabilidad estructurada (JSON|texto por entorno):
+                       log_op (start/finish/duración/error) en las 7 operaciones,
+                       state_change, tx_commit/tx_rollback, validation_rejected,
+                       correlación por contextvars; sin payloads ni datos sensibles
 Repositories: 12 (series, season, chapter, scene, beat, shot, generation,
               character, location, relationship, event, world_state)
 Models: Series → Season → Chapter → Scene → Beat → Shot → Generation
@@ -98,7 +102,8 @@ Ollama + render en ComfyUI): ver `history/M4_production_plan.md`.
 | Aprobación humana + snapshot + resumen rodante encadenado | [EXISTE] |
 | Producción visual (shots, generations, poll, descarga, visual_complete) | [EXISTE] |
 | Contratos LLM + validación estricta + errores tipados → HTTP | [EXISTE] |
-| Suite de tests (99) + coherencia modelo↔migraciones | [EXISTE] |
+| Suite de tests (111) + coherencia modelo↔migraciones | [EXISTE] |
+| Observabilidad estructurada (log_op, estados, transacciones, correlación) | [EXISTE] |
 | Endpoints HTTP de negocio | [APROBADO-PENDIENTE] (fase API) |
 | `PlanningService` (outline de temporada, límite, versionado) | [APROBADO-PENDIENTE] |
 | Reubicación de eventos a la aprobación (`event_proposals`) | [APROBADO-PENDIENTE] |

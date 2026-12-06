@@ -133,6 +133,12 @@ R4.9 — [EXISTE] Sin workers: `poll_generation` es una llamada explícita que c
 `/history`, descarga los outputs a `backend/generated/` (gitignored) y actualiza el
 intento (`done`/`failed`). La automatización del polling queda pendiente (fase API).
 
+R4.10 — [EXISTE] Política de datos protegidos en el sistema de observabilidad
+(`app/core/logging.py`): nunca se registran prompts, salidas del LLM, workflow
+snapshots, contenido de imágenes ni credenciales — solo identificadores
+(correlación, chapter/season/shot/generation), estados con transición
+previo->nuevo, duraciones, longitudes y tipos de error.
+
 ## 5. Regla: contexto del LLM
 
 **[OBJETIVO]** (principio ya vigente [EXISTE] en su versión mínima)

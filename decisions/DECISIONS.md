@@ -736,3 +736,36 @@ menor precisión; queda registrada.
 (`location` por escena, `characters` por beat); los datos del LLM sobre
 personajes-por-beat y ubicación-por-escena pasan a ser consultables; el
 capítulo aprobado previo (M4) no tiene enlaces retroactivos.
+
+
+---
+
+## DEC-041 Sistema de observabilidad estructurado [APROBADA — decisión del usuario, implementada]
+
+**Decisión.** Subsistema de logging estructurado (`app/core/logging.py`,
+stdlib puro sin dependencias nuevas): JSON por defecto y texto configurable
+por entorno (`LOG_FORMAT`, `LOG_LEVEL`); correlación por `contextvars`
+(`correlation_id` generado por operación raíz; `chapter_id`, `season_id`,
+`shot_id`, `generation_id` propagados); context manager `log_op` para las 7
+operaciones de negocio (start/finish con duración, error con tipo de
+excepción); `state_change` (registra solo transiciones reales); `tx_commit`/
+`tx_rollback` en los 9 puntos de transacción; `validation_rejected` (campo
+`proposed_name` para evitar la colisión con `LogRecord.name`). Polling
+deduplicado: pendiente/render a DEBUG, solo INFO en transiciones reales.
+Fallbacks explícitos (`image_prompt.fallback`). Política de datos protegidos:
+nunca se registran prompts, salidas del LLM, workflow snapshots, contenido de
+imágenes ni credenciales — solo ids, estados, longitudes y tipos de error.
+
+**Motivo.** Seguimiento del ciclo de vida completo (petición → LLM → ComfyUI →
+persistencia) con ids de correlación, sin payloads ni datos sensibles, y sin
+ruido en el polling repetitivo.
+
+**Alternativas descartadas.** Decoradores genéricos (no permiten registrar
+estados previos→nuevos ni razones de rechazo); dependencia externa
+(structlog — stdlib suficiente para el MVP).
+
+**Consecuencias.** Middleware HTTP de correlación pendiente de la fase API;
+los logs clásicos (`logger.error("Pydantic falló...")` en el provider)
+quedaron sin unificar a DEBUG/output_chars (deuda menor, el `log_op` ya
+registra el error); el reverso del split del provider (c935270) mantiene
+`log_op` envolviendo cada método público completo.
