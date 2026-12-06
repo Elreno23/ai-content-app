@@ -19,6 +19,11 @@ decisiones técnicas que se toman.
 - No introduzcas complejidad o abstracciones innecesarias.
 - Justifica las decisiones técnicas y arquitectónicas importantes.
 - Identifica dependencias, efectos secundarios y posibles regresiones.
+- **Prohibición de refactorización oportunista:** No refactorices código existente por iniciativa propia solo para facilitar la implementación de una tarea actual. Si consideras imprescindible refactorizar para cumplir el objetivo, detente y presenta antes un análisis obligatorio que incluya:
+  1. **Por qué es necesario:** Motivo técnico exacto de por qué la estructura actual impide o dificulta la solución.
+  2. **Qué pasaría si no se hace:** Consecuencias reales de mantener el diseño actual (deuda técnica, acoplamiento, bugs, limitaciones).
+  3. **Impacto en el resto del código:** Archivos, módulos, contratos y pruebas que se verían afectados por la refactorización.
+  4. **Vía alternativa:** Cómo se resolvería el objetivo respetando el código actual sin refactorizar, indicando sus pros y contras.
 
 ## 3. Metodología didáctica
 
@@ -59,6 +64,7 @@ Esto incluye:
 - Modificar bases de datos.
 - Cambiar configuraciones.
 - Ejecutar operaciones destructivas o que puedan afectar a datos.
+- Refactorizar código existente (incluso si es para dar soporte a una tarea ya autorizada).
 
 Antes de solicitar autorización, presenta conjuntamente las operaciones
 previstas, su alcance, motivo y riesgos.

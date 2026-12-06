@@ -14,10 +14,10 @@
   },
   "77": {
     "inputs": {
-      "text": "stick, wooden stick, tree branch, vertical line, realistic, 3d, detailed anatomy, shading, gradient, complex background, blurry, messy lines, low quality, text, watermark",
+      "text": "",
       "clip": [
-        "91",
-        1
+        "76",
+        0
       ]
     },
     "class_type": "CLIPTextEncode",
@@ -47,7 +47,7 @@
       "scheduler": "simple",
       "denoise": 1,
       "model": [
-        "91",
+        "80",
         0
       ],
       "positive": [
@@ -128,36 +128,15 @@
   },
   "88": {
     "inputs": {
-      "text": "(full body stick figure:1.4), standing, simple black stickman drawing, minimalist line art, solid white background, wide shot, centered, (lots of empty white space around:1.2)",
-      "clip": [
-        "91",
-        1
-      ]
-    },
-    "class_type": "CLIPTextEncode",
-    "_meta": {
-      "title": "CLIP Text Encode (Prompt)",
-      "cnr_id": "comfy-core",
-      "ver": "0.45.0"
-    }
-  },
-  "91": {
-    "inputs": {
-      "lora_name": "Japanese_style_Minimalist_Line_Illustrations.safetensors",
-      "strength_model": 0.9,
-      "strength_clip": 0.9,
-      "model": [
-        "80",
-        0
-      ],
+      "text": "",
       "clip": [
         "76",
         0
       ]
     },
-    "class_type": "LoraLoader",
+    "class_type": "CLIPTextEncode",
     "_meta": {
-      "title": "Load LoRA (Model and CLIP)",
+      "title": "CLIP Text Encode (Prompt)",
       "cnr_id": "comfy-core",
       "ver": "0.45.0"
     }
