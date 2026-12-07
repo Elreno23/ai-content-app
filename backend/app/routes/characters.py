@@ -18,18 +18,19 @@ from app.schemas.api_models import (
 
 router = APIRouter(tags=["catalog"])
 
-# Restricción afectada (app/models/character.py): índice funcional único
-# uq_characters_series_name sobre (series_id, lower(name)). Solo violaciones
-# de ESTA restricción se traducen a 409; cualquier otro IntegrityError
-# (FK, CHECK, other unique) se propaga sin traducción (500).
+# Restricciones afectadas: índices funcionales únicos sobre
+# (series_id, lower(name)) — app/models/character.py y app/models/location.py.
+# Solo las violaciones de ESTAS restricciones se traducen a 409; cualquier
+# otro IntegrityError (FK, CHECK, otra unique) se propaga sin traducción (500).
 CHARACTER_NAME_UNIQUE_CONSTRAINT = "uq_characters_series_name"
+LOCATION_NAME_UNIQUE_CONSTRAINT = "uq_locations_series_name"
 
 
-def _is_name_unique_violation(exc: IntegrityError) -> bool:
+def _is_unique_violation(exc: IntegrityError, constraint_name: str) -> bool:
     orig = exc.orig
     constraint = getattr(orig, "constraint_name", None)
-    return constraint == CHARACTER_NAME_UNIQUE_CONSTRAINT or (
-        constraint is None and CHARACTER_NAME_UNIQUE_CONSTRAINT in str(orig)
+    return constraint == constraint_name or (
+        constraint is None and constraint_name in str(orig)
     )
 
 
@@ -66,7 +67,7 @@ async def create_character(
         await db.commit()
     except IntegrityError as e:
         await db.rollback()
-        if _is_name_unique_violation(e):
+        if _is_unique_violation(e, CHARACTER_NAME_UNIQUE_CONSTRAINT):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=(
@@ -124,10 +125,22 @@ async def create_location(
 ) -> LocationOut:
     if await series_repo.get(series_id) is None:
         raise NotFoundError(f"La serie {series_id} no existe.")
-    location = await repo.create(
-        series_id, body.name, body.description, body.visual_prompt
-    )
-    await db.commit()
+    try:
+        location = await repo.create(
+            series_id, body.name, body.description, body.visual_prompt
+        )
+        await db.commit()
+    except IntegrityError as e:
+        await db.rollback()
+        if _is_unique_violation(e, LOCATION_NAME_UNIQUE_CONSTRAINT):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Ya existe una ubicación llamada '{body.name}' en esta serie "
+                    "(nombre único por serie, sin distinguir mayúsculas)."
+                ),
+            ) from e
+        raise
     return location
 
 

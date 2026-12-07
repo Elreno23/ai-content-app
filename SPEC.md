@@ -26,7 +26,8 @@ ComfyUI.
 
 ```
 HTTP: main.py — health "/" + 9 exception handlers (404/422/500/502/503/504)
-        + routers en app/routes/ (30 endpoints de negocio, DEC-043):
+        + middleware de correlación (cid por petición, X-Correlation-ID,
+        DEC-041/043) + routers en app/routes/ (30 endpoints de negocio, DEC-043):
   series/seasons/chapters CRUD; characters/locations CRUD (409 por
   nombre duplicado, solo índice uq_characters_series_name);
   develop + approve-narrative (petición abierta durante el LLM:

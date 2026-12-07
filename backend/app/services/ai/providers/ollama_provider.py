@@ -25,7 +25,7 @@ GENERATION_OPTIONS = {
     "num_predict": 4096,
     "temperature": 0.7,
 }
-TIMEOUT = 1800
+TIMEOUT = 1000
 SUMMARY_TIMEOUT = 600
 
 

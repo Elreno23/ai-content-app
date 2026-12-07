@@ -8,7 +8,7 @@ def test_defaults_match_current_constants():
     s = Settings(database_url="postgresql+asyncpg://x", _env_file=None)
     assert s.model_name == "qwen-local"
     assert s.ollama_chat_url == "http://127.0.0.1:11434/api/chat"
-    assert s.llm_timeout == 1800
+    assert s.llm_timeout == 1000
     assert s.summary_timeout == 600
     assert s.gen_num_ctx == 8192
     assert s.gen_num_predict == 4096

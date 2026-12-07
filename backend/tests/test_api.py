@@ -161,6 +161,16 @@ def client(test_db_url):
     asyncio.run(engine.dispose())
 
 
+def test_http_correlation_middleware(client):
+    tc, _, _ = client
+    r1 = tc.get("/series")
+    r2 = tc.get("/series")
+    cid1 = r1.headers.get("X-Correlation-ID")
+    cid2 = r2.headers.get("X-Correlation-ID")
+    assert cid1 and cid2
+    assert cid1 != cid2
+
+
 def test_series_crud_and_404(client):
     tc, _, _ = client
     r = tc.post("/series", json={"name": "Mi Serie", "max_chapters_per_season": 5})
@@ -245,26 +255,53 @@ def test_character_duplicate_name_409(client):
     assert names == ["Ana", "Bea"]
 
 
-def test_is_name_unique_violation_helper():
+def test_is_unique_violation_helper():
     from sqlalchemy.exc import IntegrityError
 
-    from app.routes.characters import _is_name_unique_violation
+    from app.routes.characters import (
+        CHARACTER_NAME_UNIQUE_CONSTRAINT,
+        LOCATION_NAME_UNIQUE_CONSTRAINT,
+        _is_unique_violation,
+    )
 
     class FakeOrig:
         def __init__(self, constraint_name):
             self.constraint_name = constraint_name
 
     ok = IntegrityError("stmt", {}, FakeOrig("uq_characters_series_name"))
-    other_unique = IntegrityError("stmt", {}, FakeOrig("uq_locations_series_name"))
     no_name = IntegrityError("stmt", {}, Exception("duplicate key value violates unique constraint uq_characters_series_name"))
     unrelated = IntegrityError("stmt", {}, Exception("some other failure"))
     fk = IntegrityError("stmt", {}, FakeOrig("seasons_series_id_fkey"))
+    loc_ok = IntegrityError("stmt", {}, FakeOrig("uq_locations_series_name"))
+    loc_no_name = IntegrityError("stmt", {}, Exception("duplicate key violates uq_locations_series_name"))
 
-    assert _is_name_unique_violation(ok) is True
-    assert _is_name_unique_violation(other_unique) is False
-    assert _is_name_unique_violation(no_name) is True
-    assert _is_name_unique_violation(unrelated) is False
-    assert _is_name_unique_violation(fk) is False
+    assert _is_unique_violation(ok, CHARACTER_NAME_UNIQUE_CONSTRAINT) is True
+    assert _is_unique_violation(no_name, CHARACTER_NAME_UNIQUE_CONSTRAINT) is True
+    assert _is_unique_violation(unrelated, CHARACTER_NAME_UNIQUE_CONSTRAINT) is False
+    assert _is_unique_violation(fk, CHARACTER_NAME_UNIQUE_CONSTRAINT) is False
+    assert _is_unique_violation(loc_ok, LOCATION_NAME_UNIQUE_CONSTRAINT) is True
+    assert _is_unique_violation(loc_no_name, LOCATION_NAME_UNIQUE_CONSTRAINT) is True
+    # cross-check: la constraint de characters NO válida para locations
+    assert _is_unique_violation(ok, LOCATION_NAME_UNIQUE_CONSTRAINT) is False
+
+
+def test_location_duplicate_name_409(client):
+    tc, _, _ = client
+    sid = tc.post("/series", json={"name": "S"}).json()["id"]
+    tc.post(f"/series/{sid}/locations", json={"name": "Base"})
+
+    r = tc.post(f"/series/{sid}/locations", json={"name": "Base"})
+    assert r.status_code == 409, r.text
+
+    # índice funcional lower(name): mayúsculas indiferentes también violan
+    r = tc.post(f"/series/{sid}/locations", json={"name": "BASE"})
+    assert r.status_code == 409
+
+    # el rollback deja la sesión utilizable
+    r = tc.post(f"/series/{sid}/locations", json={"name": "Puerto"})
+    assert r.status_code == 201
+    names = [l["name"] for l in tc.get(f"/series/{sid}/locations").json()]
+    assert names == ["Base", "Puerto"]
 
 
 def test_world_reads_404_before_approve(client):

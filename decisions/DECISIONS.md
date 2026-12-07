@@ -764,8 +764,9 @@ ruido en el polling repetitivo.
 estados previos→nuevos ni razones de rechazo); dependencia externa
 (structlog — stdlib suficiente para el MVP).
 
-**Consecuencias.** Middleware HTTP de correlación pendiente de la fase API;
-los logs clásicos (`logger.error("Pydantic falló...")` en el provider)
+**Consecuencias.** El middleware HTTP de correlación quedó pendiente de la
+fase API y se implementó después (ver DEC-043, actualizado). Los logs clásicos
+(`logger.error("Pydantic falló...")` en el provider)
 quedaron sin unificar a DEBUG/output_chars (deuda menor, el `log_op` ya
 registra el error); el reverso del split del provider (c935270) mantiene
 `log_op` envolviendo cada método público completo.
@@ -827,18 +828,24 @@ Settings sin consumidor hasta el worker (deuda declarada).
    el commit sigue siendo del servicio (transacción atómica interna).
 5. **Petición abierta para el LLM**: `develop`/`approve-narrative` son
    síncronos (async real, verificado: httpx.AsyncClient en todos los
-   métodos); el timeout de 1800 s es de la fase de lectura del cliente httpx
-   (capítulo completo ~9,2 min medidos con qwen-local en CPU, 550 s);
-   uvicorn no corta la conexión y el timeout del cliente debe ser ≥ 1800 s.
-   Descartado 202+worker para esta fase (single-user local).
-6. **409 por duplicado de personaje**: `POST /characters` traduce a 409
-   exclusivamente las violaciones del índice funcional único
-   `uq_characters_series_name` sobre `(series_id, lower(name))`
-   (comprobación por `constraint_name` con fallback de texto del mensaje;
-   verificación unitaria del helper con FK/otra restricción sin nombre → no
-   se traducen). Cualquier otro `IntegrityError` se propaga (500), con
+   métodos); el timeout del provider es de la fase de lectura del cliente
+   httpx (capítulo completo ~9,2 min medidos con qwen-local en CPU, 550 s);
+   uvicorn no corta la conexión y el timeout del cliente debe ser igual o
+   mayor que el del provider. Valor original: 1800 s; **reducido a 1000 s
+   por decisión del usuario** (sigue dando margen ×1,8 sobre los 550 s
+   medidos) con `LLM_TIMEOUT` y la constante de módulo del provider
+   sincronizadas. Descartado 202+worker para esta fase (single-user local).
+6. **409 por duplicado de nombre en el catálogo**: `POST /characters` y
+   `POST /locations` traducen a 409 exclusivamente las violaciones de sus
+   índices funcionales únicos (`uq_characters_series_name`,
+   `uq_locations_series_name`) sobre `(series_id, lower(name))`
+   (comprobación por `constraint_name` con fallback de texto del mensaje
+   vía helper compartido `_is_unique_violation(exc, constraint)`;
+   verificación unitaria del helper con FK/otra restricción → no se
+   traducen). Cualquier otro `IntegrityError` se propaga (500), con
    rollback de la sesión en todos los casos (la sesión queda utilizable).
-   Locations no traduce (fuera del alcance autorizado): 500 si duplicado.
+   Characters se autorizó primero; locations se añadieron después por
+   decisión del usuario (comportamiento idéntico).
 7. **Lectura anidada**: `GET /chapters/{id}/structure` devuelve el árbol
    completo escenas+beats para la revisión humana (relaciones
    `lazy="selectin"` en cadena, coste nulo); `GET /scenes/{id}/full` ídem
@@ -859,9 +866,10 @@ que el MVP local no necesita; queda registrada como opción futura);
 traducir cualquier IntegrityError a 409 (ocultaría fallos de FK/CHECK).
 
 **Consecuencias.** Escritura de imágenes en disco dentro del flujo async
-aceptada como deuda (milisegundos por PNG, decisión del usuario); el
-middleware HTTP de correlación (DEC-041) sigue pendiente; duplicado de
-location devuelve 500 (limitación conocida, no decisión); la suite de API
+aceptada como deuda (milisegundos por PNG, decisión del usuario); middleware
+HTTP de correlación de DEC-041 implementado (cid por petición generado antes
+de resolverla, cabecera `X-Correlation-ID`, log DEBUG `http.access` sin
+payloads y `reset_context` al cerrar); la suite de API
 usa `FakeProvider`/`FakeBridge` conforme a los contratos reales (el fake
 violó una vez el contrato de `get_history` y el test lo cazó: señal de que
 los fakes deben replicar los contratos, no solo las formas).

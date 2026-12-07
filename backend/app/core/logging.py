@@ -56,6 +56,19 @@ def bind_ids(**ids) -> None:
                 var.set(value)
 
 
+def reset_context() -> None:
+    """Limpia el contexto de correlación de la tarea actual.
+
+    Usado por el middleware HTTP al cerrar la petición para que ningún id
+    contamine la tarea siguiente que reutilice el mismo contexto.
+    """
+    correlation_id_ctx.set(None)
+    chapter_id_ctx.set(None)
+    season_id_ctx.set(None)
+    shot_id_ctx.set(None)
+    generation_id_ctx.set(None)
+
+
 class _JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         payload = {

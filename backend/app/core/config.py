@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     # --- LLM (Ollama) ---
     model_name: str = "qwen-local"
     ollama_chat_url: str = "http://127.0.0.1:11434/api/chat"
-    llm_timeout: int = 1800
+    llm_timeout: int = 1000
     summary_timeout: int = 600
     gen_num_ctx: int = 8192
     gen_num_predict: int = 4096

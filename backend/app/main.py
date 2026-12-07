@@ -1,7 +1,10 @@
+import logging
+import time
+
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.core.logging import setup_logging
+from app.core.logging import new_correlation_id, reset_context, setup_logging
 from app.core.exceptions import (
     ComfyUIConnectionError,
     ComfyUIResponseError,
@@ -23,6 +26,29 @@ from app.routes.shots import beats_router as shot_beats_router, generations_rout
 setup_logging()
 
 app = FastAPI()
+
+http_logger = logging.getLogger("app.http")
+
+
+@app.middleware("http")
+async def http_correlation(request: Request, call_next):
+    cid = new_correlation_id()
+    start = time.perf_counter()
+    response = await call_next(request)
+    http_logger.log(
+        logging.DEBUG,
+        "http.access",
+        extra={
+            "method": request.method,
+            "path": request.url.path,
+            "status": response.status_code,
+            "duration_ms": round((time.perf_counter() - start) * 1000),
+            "correlation_id": cid,
+        },
+    )
+    response.headers["X-Correlation-ID"] = cid
+    reset_context()
+    return response
 
 
 @app.get("/")
