@@ -2,6 +2,10 @@ class AppError(Exception):
     """Base de todos los errores de dominio de la aplicación."""
 
 
+class NotFoundError(AppError):
+    """La entidad solicitada no existe (se mapea a HTTP 404)."""
+
+
 class LLMProviderError(AppError):
     """Fallo de un proveedor LLM durante la generación."""
 

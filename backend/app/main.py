@@ -11,7 +11,14 @@ from app.core.exceptions import (
     LLMResponseError,
     LLMTimeoutError,
     NarrativeStateError,
+    NotFoundError,
 )
+from app.routes.chapters import chapters_router, router as seasons_chapters_router
+from app.routes.characters import router as catalog_router
+from app.routes.scenes import beats_router, scenes_router
+from app.routes.seasons import router as series_seasons_router, seasons_router
+from app.routes.series import router as series_router
+from app.routes.shots import beats_router as shot_beats_router, generations_router, shots_router
 
 setup_logging()
 
@@ -21,6 +28,24 @@ app = FastAPI()
 @app.get("/")
 async def home():
     return {"msg": "APP funcionando"}
+
+
+app.include_router(series_router)
+app.include_router(seasons_router)
+app.include_router(series_seasons_router)
+app.include_router(seasons_chapters_router)
+app.include_router(chapters_router)
+app.include_router(catalog_router)
+app.include_router(scenes_router)
+app.include_router(beats_router)
+app.include_router(shot_beats_router)
+app.include_router(shots_router)
+app.include_router(generations_router)
+
+
+@app.exception_handler(NotFoundError)
+async def not_found_error_handler(request: Request, exc: NotFoundError):
+    return JSONResponse(status_code=404, content={"detail": str(exc)})
 
 
 @app.exception_handler(LLMConnectionError)

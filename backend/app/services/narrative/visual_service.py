@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NarrativeStateError
+from app.core.exceptions import NarrativeStateError, NotFoundError
 from app.core.logging import (
     log_event, log_op, state_change, tx_commit, tx_rollback,
 )
@@ -70,7 +70,7 @@ class VisualService:
         with log_op("shot.create", level=logging.INFO, beat_id=beat_id) as op:
             beat = await self.beat_repo.get(beat_id)
             if beat is None:
-                raise NarrativeStateError(f"El beat {beat_id} no existe.")
+                raise NotFoundError(f"El beat {beat_id} no existe.")
             scene = await self.db.get(Scene, beat.scene_id)
             chapter = await self.db.get(Chapter, scene.chapter_id)
             if chapter.narrative_status != "narrative_approved":
@@ -155,7 +155,7 @@ class VisualService:
         with log_op("shot.dispatch", shot_id=shot_id) as op:
             shot = await self.shot_repo.get(shot_id)
             if shot is None:
-                raise NarrativeStateError(f"El shot {shot_id} no existe.")
+                raise NotFoundError(f"El shot {shot_id} no existe.")
             beat, scene, chapter = await self._beat_scene_chapter(shot)
             if chapter.narrative_status != "narrative_approved":
                 raise NarrativeStateError(

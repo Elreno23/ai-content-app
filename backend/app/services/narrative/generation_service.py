@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NarrativeStateError
+from app.core.exceptions import NarrativeStateError, NotFoundError
 from app.core.logging import log_event, log_op, state_change, tx_commit
 from app.models.beat import Beat
 from app.models.chapter import Chapter
@@ -41,7 +41,7 @@ class GenerationService:
         ) as op:
             generation = await self.generation_repo.get(generation_id)
             if generation is None:
-                raise NarrativeStateError(
+                raise NotFoundError(
                     f"La generación {generation_id} no existe."
                 )
             if generation.status not in ("queued", "rendering"):
@@ -127,7 +127,7 @@ class GenerationService:
         ) as op:
             generation = await self.generation_repo.get(generation_id)
             if generation is None:
-                raise NarrativeStateError(
+                raise NotFoundError(
                     f"La generación {generation_id} no existe."
                 )
             if generation.status != "done":
@@ -151,7 +151,7 @@ class GenerationService:
         ) as op:
             generation = await self.generation_repo.get(generation_id)
             if generation is None:
-                raise NarrativeStateError(
+                raise NotFoundError(
                     f"La generación {generation_id} no existe."
                 )
             if generation.status != "done":

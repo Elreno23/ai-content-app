@@ -1,0 +1,229 @@
+"""Contratos HTTP de la capa API (fase endpoints, DEC-043).
+
+Nomenclatura: *In = entrada de petición, *Out = salida de respuesta.
+Separados de los contratos LLM (schemas/parsers): el HTTP usa IDs y
+estados, el LLM usa referencias por nombre con reglas propias.
+
+Reglas aprobadas:
+- *In: extra="forbid"; el backend asigna estados, numeración y timestamps.
+- *Out: from_attributes; solo lectura para entidades append-only
+  (Generation, Event) — la única mutación es vía endpoints de transición.
+- GenerationOut no expone workflow_snapshot (JSONB grande; detalle interno).
+"""
+
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class StrictIn(BaseModel):
+    """Entrada de petición: rechaza campos no declarados."""
+    model_config = ConfigDict(extra="forbid")
+
+
+class Out(BaseModel):
+    """Salida de respuesta: se construye desde entidades SQLAlchemy."""
+    model_config = ConfigDict(from_attributes=True)
+
+
+# --- Series ---
+
+class SeriesIn(StrictIn):
+    name: str = Field(min_length=1, max_length=200)
+    bible: dict | None = None
+    max_chapters_per_season: int | None = Field(default=None, ge=1)
+
+
+class SeriesUpdateIn(StrictIn):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    bible: dict | None = None
+    max_chapters_per_season: int | None = Field(default=None, ge=1)
+
+
+class SeriesOut(Out):
+    id: int
+    name: str
+    bible: dict | None
+    max_chapters_per_season: int | None
+
+
+# --- Seasons ---
+
+class SeasonIn(StrictIn):
+    number: int | None = Field(default=None, ge=1)  # None = siguiente disponible
+    title: str | None = Field(default=None, max_length=200)
+
+
+class SeasonOut(Out):
+    id: int
+    series_id: int
+    number: int
+    title: str | None
+
+
+# --- Chapters ---
+
+class ChapterIn(StrictIn):
+    number: int | None = Field(default=None, ge=1)  # None = siguiente disponible
+    title: str | None = Field(default=None, max_length=200)
+    logline: str | None = None
+
+
+class ChapterOut(Out):
+    id: int
+    season_id: int
+    number: int
+    title: str | None
+    logline: str | None
+    summary: str | None
+    narrative_status: str
+    visual_status: str
+
+
+# --- Structure (solo lectura: la produce el pipeline LLM) ---
+
+class BeatOut(Out):
+    id: int
+    scene_id: int
+    number: int
+    content: str
+
+
+class SceneOut(Out):
+    id: int
+    chapter_id: int
+    number: int
+    title: str | None
+    summary: str | None
+    location_id: int | None
+
+
+class SceneWithBeatsOut(SceneOut):
+    beats: list[BeatOut]
+
+
+class ChapterStructureOut(Out):
+    id: int
+    narrative_status: str
+    visual_status: str
+    title: str | None
+    summary: str | None
+    scenes: list[SceneWithBeatsOut]
+
+
+# --- Catálogo ---
+
+class CharacterIn(StrictIn):
+    name: str = Field(min_length=1, max_length=200)
+    description: str | None = None
+    appearance_prompt: str | None = None
+
+
+class CharacterOut(Out):
+    id: int
+    series_id: int
+    name: str
+    description: str | None
+    appearance_prompt: str | None
+
+
+class LocationIn(StrictIn):
+    name: str = Field(min_length=1, max_length=200)
+    description: str | None = None
+    visual_prompt: str | None = None
+
+
+class LocationOut(Out):
+    id: int
+    series_id: int
+    name: str
+    description: str | None
+    visual_prompt: str | None
+
+
+# --- Mundo (solo lectura) ---
+
+class EventOut(Out):
+    id: int
+    chapter_id: int
+    type: str
+    description: str
+    location_id: int | None
+
+
+class WorldStateSnapshotOut(Out):
+    chapter_id: int
+    payload: dict
+
+
+class RollingSummaryOut(Out):
+    season_id: int
+    summary: str
+
+
+# --- Visual ---
+
+class ShotIn(StrictIn):
+    description: str | None = None  # None = descripción derivada del beat
+
+
+class ShotOut(Out):
+    id: int
+    beat_id: int
+    number: int
+    description: str
+    prompt_text: str | None
+
+
+class DispatchIn(StrictIn):
+    use_llm_prompt: bool = True
+
+
+class GenerationOut(Out):
+    id: int
+    shot_id: int
+    attempt_number: int
+    status: str
+    prompt_text: str
+    prompt_id: str | None
+    params: dict
+    outputs: dict | None
+    error_detail: str | None
+    finished_at: datetime | None = None
+
+
+# --- Resultados de flujo ---
+
+class DevelopResultOut(Out):
+    """Resultado de POST /chapters/{id}/develop."""
+    warnings: list[str]
+
+
+class ApproveNarrativeResultOut(Out):
+    """Resultado de POST /chapters/{id}/approve-narrative."""
+    rolling_summary: str | None
+
+
+class DevelopOutcome(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    chapter: ChapterOut
+    result: DevelopResultOut
+
+
+class ApproveOutcome(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    chapter: ChapterOut
+    result: ApproveNarrativeResultOut
+
+
+__all__ = [
+    "SeriesIn", "SeriesUpdateIn", "SeriesOut",
+    "SeasonIn", "SeasonOut",
+    "ChapterIn", "ChapterOut", "ChapterStructureOut",
+    "BeatOut", "SceneOut", "SceneWithBeatsOut",
+    "CharacterIn", "CharacterOut", "LocationIn", "LocationOut",
+    "EventOut", "WorldStateSnapshotOut", "RollingSummaryOut",
+    "ShotIn", "ShotOut", "DispatchIn", "GenerationOut",
+    "DevelopResultOut", "ApproveNarrativeResultOut",
+    "DevelopOutcome", "ApproveOutcome",
+]

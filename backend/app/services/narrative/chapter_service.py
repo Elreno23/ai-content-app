@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NarrativeStateError
+from app.core.exceptions import NarrativeStateError, NotFoundError
 from app.core.logging import (
     log_op, log_event, state_change, validation_rejected,
     tx_commit, tx_rollback,
@@ -70,7 +70,7 @@ class ChapterService:
         with log_op("chapter.develop", chapter_id=chapter_id, level=logging.INFO) as op:
             chapter = await self.chapter_repo.get(chapter_id)
             if chapter is None:
-                raise NarrativeStateError(f"El capítulo {chapter_id} no existe.")
+                raise NotFoundError(f"El capítulo {chapter_id} no existe.")
             if chapter.narrative_status != "planned":
                 raise NarrativeStateError(
                     f"El capítulo {chapter_id} no está en estado 'planned' "
@@ -114,7 +114,7 @@ class ChapterService:
         with log_op("chapter.approve", chapter_id=chapter_id, level=logging.INFO) as op:
             chapter = await self.chapter_repo.get(chapter_id)
             if chapter is None:
-                raise NarrativeStateError(f"El capítulo {chapter_id} no existe.")
+                raise NotFoundError(f"El capítulo {chapter_id} no existe.")
             if chapter.narrative_status != "narrative_complete":
                 raise NarrativeStateError(
                     f"Solo se puede aprobar un capítulo en estado 'narrative_complete' "

@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.db.connection import get_db
+from app.services.ai.base_ai import BaseAIProvider
 from app.services.ai.providers.ollama_provider import OllamaProvider
 from app.services.ai.visual_bridge import ComfyUIBridge
 from app.services.narrative.chapter_service import ChapterService
@@ -46,21 +47,24 @@ def get_comfy_bridge() -> ComfyUIBridge:
 
 def get_chapter_service(
     db: AsyncSession = Depends(get_db),
+    provider: BaseAIProvider = Depends(get_ollama_provider),
 ) -> ChapterService:
-    return ChapterService(db, get_ollama_provider())
+    return ChapterService(db, provider)
 
 
 def get_world_state_service(
     db: AsyncSession = Depends(get_db),
+    provider: BaseAIProvider = Depends(get_ollama_provider),
 ) -> WorldStateService:
-    return WorldStateService(db, get_ollama_provider())
+    return WorldStateService(db, provider)
 
 
 def get_visual_service(
     db: AsyncSession = Depends(get_db),
+    provider: BaseAIProvider = Depends(get_ollama_provider),
     bridge: ComfyUIBridge = Depends(get_comfy_bridge),
 ) -> VisualService:
-    return VisualService(db, get_ollama_provider(), bridge)
+    return VisualService(db, provider, bridge)
 
 
 def get_generation_service(
