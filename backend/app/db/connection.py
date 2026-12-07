@@ -1,21 +1,22 @@
-from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
-from dotenv import load_dotenv
-import os
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-load_dotenv()
+from app.core.config import get_settings
 
-DATABASE_URL = os.getenv("DATABASE_URL")
+# DATABASE_URL es SecretStr: get_secret_value() extrae el str solo aquí,
+# en el punto de construcción del motor (nunca en logs ni repr).
+settings = get_settings()
 
 async_engine = create_async_engine(
-    DATABASE_URL,
+    settings.database_url.get_secret_value(),
     echo=True,
-    future=True
+    future=True,
 )
 
 async_session_maker = async_sessionmaker(
     bind=async_engine,
-    expire_on_commit=False
+    expire_on_commit=False,
 )
+
 
 async def get_db():
     async with async_session_maker() as session:

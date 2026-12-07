@@ -1,0 +1,46 @@
+import pytest
+from pydantic import ValidationError
+
+from app.core.config import Settings, get_settings
+
+
+def test_defaults_match_current_constants():
+    s = Settings(database_url="postgresql+asyncpg://x", _env_file=None)
+    assert s.model_name == "qwen-local"
+    assert s.ollama_chat_url == "http://127.0.0.1:11434/api/chat"
+    assert s.llm_timeout == 1800
+    assert s.summary_timeout == 600
+    assert s.gen_num_ctx == 8192
+    assert s.gen_num_predict == 4096
+    assert s.gen_temperature == 0.7
+    assert s.comfy_base_url == "http://127.0.0.1:8188"
+    assert s.poll_interval_seconds == 30
+    assert s.log_format == "json"
+    assert s.log_level == "INFO"
+
+
+def test_database_url_required(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
+def test_database_url_is_secretstr():
+    s = Settings(database_url="postgresql+asyncpg://user:secretpass@host/db", _env_file=None)
+    assert "secretpass" not in repr(s.database_url)
+    assert "secretpass" not in str(s.database_url)
+    assert s.database_url.get_secret_value() == "postgresql+asyncpg://user:secretpass@host/db"
+
+
+def test_env_override(monkeypatch):
+    monkeypatch.setenv("MODEL_NAME", "otro-modelo")
+    monkeypatch.setenv("LLM_TIMEOUT", "99")
+    s = Settings(database_url="x", _env_file=None)
+    assert s.model_name == "otro-modelo"
+    assert s.llm_timeout == 99
+
+
+def test_get_settings_cached():
+    a = get_settings()
+    b = get_settings()
+    assert a is b

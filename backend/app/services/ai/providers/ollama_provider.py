@@ -30,6 +30,27 @@ SUMMARY_TIMEOUT = 600
 
 
 class OllamaProvider(BaseAIProvider):
+    def __init__(self, settings=None):
+        """settings opcional (app.core.config.Settings): si se inyecta, los
+        valores de conexión/generación vienen de configuración; si no, se
+        usan las constantes de módulo (retrocompatible con tests/scripts)."""
+        if settings is not None:
+            self.model_name = settings.model_name
+            self.ollama_chat_url = settings.ollama_chat_url
+            self.timeout = settings.llm_timeout
+            self.summary_timeout = settings.summary_timeout
+            self.generation_options = {
+                "num_ctx": settings.gen_num_ctx,
+                "num_predict": settings.gen_num_predict,
+                "temperature": settings.gen_temperature,
+            }
+        else:
+            self.model_name = MODEL_NAME
+            self.ollama_chat_url = OLLAMA_CHAT_URL
+            self.timeout = TIMEOUT
+            self.summary_timeout = SUMMARY_TIMEOUT
+            self.generation_options = dict(GENERATION_OPTIONS)
+
     async def generate_chapter_structure(self, prompt: str) -> ChapterStructure:
         """Prepara la petición, llama a Ollama y valida la respuesta con Pydantic.
 
@@ -39,10 +60,10 @@ class OllamaProvider(BaseAIProvider):
         """
         with log_op(
             "llm.call", call="chapter_structure",
-            model=MODEL_NAME, output="chapter_structure",
+            model=self.model_name, output="chapter_structure",
         ):
             payload = {
-                "model": MODEL_NAME,
+                "model": self.model_name,
                 "messages": [{"role": "user", "content": prompt}],
                 "format": "json",
                 "stream": False,
@@ -50,12 +71,12 @@ class OllamaProvider(BaseAIProvider):
                 # declarada en /api/show): sin este flag consume todo el
                 # presupuesto de tokens en razonamiento y devuelve content vacío.
                 "think": False,
-                "options": dict(GENERATION_OPTIONS),
+                "options": dict(self.generation_options),
             }
             try:
-                async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+                async with httpx.AsyncClient(timeout=self.timeout) as client:
                     response = await client.post(
-                        OLLAMA_CHAT_URL,
+                        self.ollama_chat_url,
                         json=payload,
                         headers={"Content-Type": "application/json"},
                     )
@@ -112,19 +133,19 @@ class OllamaProvider(BaseAIProvider):
     async def generate_rolling_summary(self, prompt: str) -> str:
         with log_op(
             "llm.call", call="rolling_summary",
-            model=MODEL_NAME, output="text",
+            model=self.model_name, output="text",
         ):
             payload = {
-                "model": MODEL_NAME,
+                "model": self.model_name,
                 "messages": [{"role": "user", "content": prompt}],
                 "stream": False,
                 "think": False,
-                "options": {**GENERATION_OPTIONS, "num_predict": 1024},
+                "options": {**self.generation_options, "num_predict": 1024},
             }
             try:
-                async with httpx.AsyncClient(timeout=SUMMARY_TIMEOUT) as client:
+                async with httpx.AsyncClient(timeout=self.summary_timeout) as client:
                     response = await client.post(
-                        OLLAMA_CHAT_URL,
+                        self.ollama_chat_url,
                         json=payload,
                         headers={"Content-Type": "application/json"},
                     )
@@ -174,22 +195,22 @@ class OllamaProvider(BaseAIProvider):
     ) -> str:
         with log_op(
             "llm.call", call="image_prompt",
-            model=MODEL_NAME, output="image_prompt",
+            model=self.model_name, output="image_prompt",
             token_limit=token_limit,
         ):
             payload = {
-                "model": MODEL_NAME,
+                "model": self.model_name,
                 "messages": [{"role": "user", "content": self._image_prompt_instruction(
                     beat_text, visual_context, token_limit
                 )}],
                 "stream": False,
                 "think": False,
-                "options": {**GENERATION_OPTIONS, "num_predict": 300, "temperature": 0.3},
+                "options": {**self.generation_options, "num_predict": 300, "temperature": 0.3},
             }
             try:
-                async with httpx.AsyncClient(timeout=SUMMARY_TIMEOUT) as client:
+                async with httpx.AsyncClient(timeout=self.summary_timeout) as client:
                     response = await client.post(
-                        OLLAMA_CHAT_URL,
+                        self.ollama_chat_url,
                         json=payload,
                         headers={"Content-Type": "application/json"},
                     )
