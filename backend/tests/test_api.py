@@ -221,6 +221,52 @@ def test_catalog_characters_locations(client):
     assert r.status_code == 404
 
 
+def test_character_duplicate_name_409(client):
+    tc, _, _ = client
+    sid = tc.post("/series", json={"name": "S"}).json()["id"]
+    tc.post(f"/series/{sid}/characters", json={"name": "Ana"})
+
+    r = tc.post(f"/series/{sid}/characters", json={"name": "Ana"})
+    assert r.status_code == 409, r.text
+
+    # el índice es funcional lower(name): mayúsculas indiferentes también violan
+    r = tc.post(f"/series/{sid}/characters", json={"name": "ANA"})
+    assert r.status_code == 409
+
+    # misma cadena en otra serie: permitida
+    sid2 = tc.post("/series", json={"name": "S2"}).json()["id"]
+    r = tc.post(f"/series/{sid2}/characters", json={"name": "Ana"})
+    assert r.status_code == 201
+
+    # el rollback garantiza que la sesión quedó utilizable tras el conflicto
+    r = tc.post(f"/series/{sid}/characters", json={"name": "Bea"})
+    assert r.status_code == 201
+    names = [c["name"] for c in tc.get(f"/series/{sid}/characters").json()]
+    assert names == ["Ana", "Bea"]
+
+
+def test_is_name_unique_violation_helper():
+    from sqlalchemy.exc import IntegrityError
+
+    from app.routes.characters import _is_name_unique_violation
+
+    class FakeOrig:
+        def __init__(self, constraint_name):
+            self.constraint_name = constraint_name
+
+    ok = IntegrityError("stmt", {}, FakeOrig("uq_characters_series_name"))
+    other_unique = IntegrityError("stmt", {}, FakeOrig("uq_locations_series_name"))
+    no_name = IntegrityError("stmt", {}, Exception("duplicate key value violates unique constraint uq_characters_series_name"))
+    unrelated = IntegrityError("stmt", {}, Exception("some other failure"))
+    fk = IntegrityError("stmt", {}, FakeOrig("seasons_series_id_fkey"))
+
+    assert _is_name_unique_violation(ok) is True
+    assert _is_name_unique_violation(other_unique) is False
+    assert _is_name_unique_violation(no_name) is True
+    assert _is_name_unique_violation(unrelated) is False
+    assert _is_name_unique_violation(fk) is False
+
+
 def test_world_reads_404_before_approve(client):
     tc, _, _ = client
     sid = tc.post("/series", json={"name": "S"}).json()["id"]

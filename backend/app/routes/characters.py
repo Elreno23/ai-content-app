@@ -1,6 +1,7 @@
 """Router de Characters y Locations (catálogo por serie, CRUD)."""
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError
@@ -16,6 +17,20 @@ from app.schemas.api_models import (
 )
 
 router = APIRouter(tags=["catalog"])
+
+# Restricción afectada (app/models/character.py): índice funcional único
+# uq_characters_series_name sobre (series_id, lower(name)). Solo violaciones
+# de ESTA restricción se traducen a 409; cualquier otro IntegrityError
+# (FK, CHECK, other unique) se propaga sin traducción (500).
+CHARACTER_NAME_UNIQUE_CONSTRAINT = "uq_characters_series_name"
+
+
+def _is_name_unique_violation(exc: IntegrityError) -> bool:
+    orig = exc.orig
+    constraint = getattr(orig, "constraint_name", None)
+    return constraint == CHARACTER_NAME_UNIQUE_CONSTRAINT or (
+        constraint is None and CHARACTER_NAME_UNIQUE_CONSTRAINT in str(orig)
+    )
 
 
 async def _series_repo(db: AsyncSession = Depends(get_db)) -> SeriesRepository:
@@ -44,10 +59,22 @@ async def create_character(
 ) -> CharacterOut:
     if await series_repo.get(series_id) is None:
         raise NotFoundError(f"La serie {series_id} no existe.")
-    character = await repo.create(
-        series_id, body.name, body.description, body.appearance_prompt
-    )
-    await db.commit()
+    try:
+        character = await repo.create(
+            series_id, body.name, body.description, body.appearance_prompt
+        )
+        await db.commit()
+    except IntegrityError as e:
+        await db.rollback()
+        if _is_name_unique_violation(e):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Ya existe un personaje llamado '{body.name}' en esta serie "
+                    "(nombre único por serie, sin distinguir mayúsculas)."
+                ),
+            ) from e
+        raise
     return character
 
 

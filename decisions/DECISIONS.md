@@ -769,3 +769,99 @@ los logs clásicos (`logger.error("Pydantic falló...")` en el provider)
 quedaron sin unificar a DEBUG/output_chars (deuda menor, el `log_op` ya
 registra el error); el reverso del split del provider (c935270) mantiene
 `log_op` envolviendo cada método público completo.
+
+
+---
+
+## DEC-042 Config externalizada (pydantic-settings) y composition root con Depends [APROBADA — decisión del usuario, implementada; documenta el bloque commiteado en 480368c y su corrección en 4e3dfae]
+
+**Decisión.** `Settings` (pydantic-settings 2.16.4) en `app/core/config.py`:
+`DATABASE_URL` obligatorio como `SecretStr` (solo `get_secret_value()` en la
+construcción del engine); `env_file` anclado a `backend/` (independiente del
+cwd, lección del bug `parents[1]`→`parents[2]`); defaults idénticos a las
+constantes anteriores (golden test los fija). Composition root en
+`app/dependencies.py`: `get_settings`/`get_ollama_provider`/`get_comfy_bridge`
+como singletons `@lru_cache` (bridge sin recursos async: cargar el workflow
+una vez por vida de la app); servicios por petición con `Depends`. Los
+servicios reciben el provider/bridge **vía `Depends`, nunca por llamada
+directa** (corregido en la fase API: la llamada directa hacía que
+`dependency_overrides` no aplicara y los tests de API llamaran al Ollama
+real, con esperas de minutos). `OllamaProvider` acepta `Settings` opcional
+(retrocompatible con tests que usan constantes de módulo).
+
+**Motivo.** Configuración por entorno sin tocar código; sustituibilidad de
+dependencias externas (LLM/ComfyUI) en tests y futuros despliegues.
+
+**Alternativas descartadas.** UoW explícito (ya descartada, DEC previas);
+app.state + lifespan para los singletons (innecesario mientras no haya
+recursos con cierre async).
+
+**Consecuencias.** Si el bridge/provider incorpora recursos con cierre async,
+migrar a lifespan (condición en el docstring); `POLL_INTERVAL_SECONDS` en
+Settings sin consumidor hasta el worker (deuda declarada).
+
+---
+
+## DEC-043 Capa HTTP de negocio: 30 endpoints, contratos In/Out, semántica de errores y límites transaccionales [APROBADA — decisión del usuario, implementada en 4e3dfae]
+
+**Decisión.**
+1. **Estructura**: routers en `app/routes/` (series, seasons, chapters,
+   scenes/beats, catalog characters/locations, shots, generations). CRUD
+   directo sobre repositorios; las operaciones de flujo (develop,
+   approve-narrative, create/dispatch shot, poll/approve/reject generation)
+   pasan por los servicios existentes. El router no revalida estados: los
+   servicios ya los aplican (puertas `planned`/`narrative_approved`/`done`).
+2. **Contratos**: `app/schemas/api_models.py` con nomenclatura `*In`/`*Out`
+   separados de los contratos LLM (`schemas/parsers`): `*In` con
+   `extra="forbid"` y sin campos de estado/numeración (los asigna el
+   backend); `*Out` con `from_attributes` y solo IDs (las referencias por
+   nombre las resuelve propose_validate). `GenerationOut` no expone
+   `workflow_snapshot` (JSONB grande, detalle interno).
+3. **Semántica de errores**: nueva `NotFoundError` → handler HTTP 404
+   (main.py). Los 7 raises "no existe" de los servicios migraron de
+   `NarrativeStateError` (422) a `NotFoundError` (404); los "no existe"
+   pasan a ser 404 y las puertas de estado siguen siendo 422. Handler
+   previos (502/503/504/500/422) sin cambios.
+4. **Límite transaccional**: en CRUD el router es el límite (los
+   repositorios solo hacen flush → router hace commit); en los flujos LLM
+   el commit sigue siendo del servicio (transacción atómica interna).
+5. **Petición abierta para el LLM**: `develop`/`approve-narrative` son
+   síncronos (async real, verificado: httpx.AsyncClient en todos los
+   métodos); el timeout de 1800 s es de la fase de lectura del cliente httpx
+   (capítulo completo ~9,2 min medidos con qwen-local en CPU, 550 s);
+   uvicorn no corta la conexión y el timeout del cliente debe ser ≥ 1800 s.
+   Descartado 202+worker para esta fase (single-user local).
+6. **409 por duplicado de personaje**: `POST /characters` traduce a 409
+   exclusivamente las violaciones del índice funcional único
+   `uq_characters_series_name` sobre `(series_id, lower(name))`
+   (comprobación por `constraint_name` con fallback de texto del mensaje;
+   verificación unitaria del helper con FK/otra restricción sin nombre → no
+   se traducen). Cualquier otro `IntegrityError` se propaga (500), con
+   rollback de la sesión en todos los casos (la sesión queda utilizable).
+   Locations no traduce (fuera del alcance autorizado): 500 si duplicado.
+7. **Lectura anidada**: `GET /chapters/{id}/structure` devuelve el árbol
+   completo escenas+beats para la revisión humana (relaciones
+   `lazy="selectin"` en cadena, coste nulo); `GET /scenes/{id}/full` ídem
+   por escena. Revisiones por escena/beat separadas con los endpoints de
+   lista plana.
+8. **Endpoint mutante de sondeo**: `POST /generations/{id}/poll` (no GET)
+   porque muta el estado del intento; sin worker en background (deuda
+   declarada para el worker).
+
+**Motivo.** Exponer el motor narrativo/audiovisual sin duplicar lógica de
+negocio ni contratos; errores REST correctos (404 vs 422 vs 409) para que el
+frontend distinga "no existe" de "estado incompatible" de "duplicado".
+
+**Alternativas descartadas.** Reutilizar `ChapterStructure` del parser como
+salida HTTP (referencias por nombre, sin estados ni IDs — contratos con
+garantías distintas); 202+background para develop (infraestructura de tareas
+que el MVP local no necesita; queda registrada como opción futura);
+traducir cualquier IntegrityError a 409 (ocultaría fallos de FK/CHECK).
+
+**Consecuencias.** Escritura de imágenes en disco dentro del flujo async
+aceptada como deuda (milisegundos por PNG, decisión del usuario); el
+middleware HTTP de correlación (DEC-041) sigue pendiente; duplicado de
+location devuelve 500 (limitación conocida, no decisión); la suite de API
+usa `FakeProvider`/`FakeBridge` conforme a los contratos reales (el fake
+violó una vez el contrato de `get_history` y el test lo cazó: señal de que
+los fakes deben replicar los contratos, no solo las formas).

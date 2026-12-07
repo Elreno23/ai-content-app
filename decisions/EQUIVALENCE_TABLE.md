@@ -105,3 +105,29 @@ datos históricos; DEC-040 = contexto visual A+B).
 | P7 | OPEN-04 | Consistencia visual (niveles con imagen de referencia) |
 | P8 | OPEN-05 | Pipeline de vídeo |
 | visual_context (A+B) | ~~OPEN-06~~ -> DEC-040 | Construcción del contexto visual (implementada) |
+
+## Operaciones ↔ endpoints HTTP (DEC-043, implementado)
+
+| Operación (servicio/repositorio) | Endpoint(s) |
+|---|---|
+| SeriesRepository CRUD | `POST/GET /series`, `GET/PATCH/DELETE /series/{id}` |
+| SeasonRepository CRUD (+ next_number) | `POST/GET /series/{sid}/seasons`, `GET/DELETE /seasons/{id}` |
+| ChapterRepository CRUD (+ next_number) | `POST/GET /seasons/{sid}/chapters`, `GET/DELETE /chapters/{id}` |
+| Character/LocationRepository CRUD | `POST/GET /series/{sid}/characters|locations`, `GET/DELETE /characters|locations/{id}` (409 solo characters) |
+| ChapterService.develop_chapter | `POST /chapters/{id}/develop` |
+| ChapterService.approve_narrative | `POST /chapters/{id}/approve-narrative` |
+| Scene/Beat lectura (estructura LLM) | `GET /chapters/{id}/structure`, `GET /scenes/{id}`, `GET /scenes/{id}/beats`, `GET /scenes/{id}/full`, `GET /beats/{id}` |
+| EventRepository.list_by_chapter | `GET /chapters/{id}/events` |
+| WorldStateRepository.get_snapshot | `GET /chapters/{id}/snapshot` |
+| WorldStateRepository.get_rolling_summary | `GET /chapters/{id}/rolling-summary` |
+| VisualService.create_shot | `POST /beats/{id}/shots` |
+| ShotRepository lectura | `GET /beats/{id}/shots`, `GET /shots/{id}` |
+| VisualService.dispatch_shot | `POST /shots/{id}/dispatch` |
+| GenerationRepository lectura | `GET /shots/{id}/generations`, `GET /generations/{id}` |
+| GenerationService.poll_generation | `POST /generations/{id}/poll` (mutante) |
+| GenerationService.approve/reject | `POST /generations/{id}/approve`, `POST /generations/{id}/reject` |
+
+Errores: 404 = recurso inexistente (`NotFoundError`), 422 = puerta de estado
+(`NarrativeStateError`) o validación de body, 409 = nombre de personaje
+duplicado en la serie (`uq_characters_series_name`), 500/502/503/504 = fallos
+internos/LLM/ComfyUI según handlers previos.

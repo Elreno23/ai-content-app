@@ -25,8 +25,16 @@ ComfyUI.
 ## 2. Arquitectura real [EXISTE]
 
 ```
-HTTP: main.py — health "/" + 8 exception handlers (502/503/504/422/500)
-        │   (sin endpoints de negocio aún — pendiente)
+HTTP: main.py — health "/" + 9 exception handlers (404/422/500/502/503/504)
+        + routers en app/routes/ (30 endpoints de negocio, DEC-043):
+  series/seasons/chapters CRUD; characters/locations CRUD (409 por
+  nombre duplicado, solo índice uq_characters_series_name);
+  develop + approve-narrative (petición abierta durante el LLM:
+  capítulo ~9 min con qwen-local en CPU); lecturas de estructura
+  (scenes/beats + /chapters/{id}/structure anidado), events,
+  snapshot y rolling-summary; shots (create/dispatch) y generations
+  (poll mutante, approve/reject). Contratos In/Out en
+  app/schemas/api_models.py (separados de los contratos LLM).
 Services/narrative:
   ChapterService       develop_chapter() + approve_narrative() (transacciones atómicas)
   WorldStateService    propose_validate (P2/P3/P9) + freeze snapshot + resumen encadenado
@@ -102,12 +110,13 @@ Ollama + render en ComfyUI): ver `history/M4_production_plan.md`.
 | Aprobación humana + snapshot + resumen rodante encadenado | [EXISTE] |
 | Producción visual (shots, generations, poll, descarga, visual_complete) | [EXISTE] |
 | Contratos LLM + validación estricta + errores tipados → HTTP | [EXISTE] |
-| Suite de tests (111) + coherencia modelo↔migraciones | [EXISTE] |
+| Suite de tests (124) + coherencia modelo↔migraciones | [EXISTE] |
 | Observabilidad estructurada (log_op, estados, transacciones, correlación) | [EXISTE] |
-| Endpoints HTTP de negocio | [APROBADO-PENDIENTE] (fase API) |
+| Config externalizada (pydantic-settings) + composition root (Depends) | [EXISTE] |
+| Endpoints HTTP de negocio (CRUD + flujo narrativo + flujo visual) | [EXISTE] |
 | `PlanningService` (outline de temporada, límite, versionado) | [APROBADO-PENDIENTE] |
 | Reubicación de eventos a la aprobación (`event_proposals`) | [APROBADO-PENDIENTE] |
-| Workers/polling en background, config externalizada (P1 original) | [APROBADO-PENDIENTE] |
+| Workers/polling en background (el poll de generación sigue siendo llamada explícita) | [APROBADO-PENDIENTE] |
 | Consistencia visual de personajes (referencias de imagen/LoRA) | [PROPUESTA] — OPEN-04 |
 | Pipeline de vídeo | [PROPUESTA] — OPEN-05 |
 | Contexto visual por escena/beat (A+B: `Scene.location_id`, `Beat <-> Character`) | [EXISTE] |
