@@ -5,6 +5,8 @@ materializa catálogo + sincroniza biblia -> regenerar v2 -> aprobar ->
 v1 superseded. El PATCH manual de bible crea versión 'manual' aprobada.
 """
 
+import asyncio
+
 import pytest
 
 import app.dependencies as deps
@@ -112,19 +114,13 @@ def test_pl_a1_full_flow(client):
     locs = tc.get(f"/series/{sid}/locations").json()
     assert [l["name"] for l in locs] == ["Embajada"]
 
-    # 4) regenerar -> v2 proposed; aprobar -> v1 superseded
+    # 4) regenerar una v2 propuesta está BLOQUEADO tras aprobar (DEC-048):
+    # la identidad narrativa quedó congelada al aprobar v1
     r = tc.post(f"/series/{sid}/definitions/generate", json={"brief": "sobre espías"})
-    assert r.status_code == 200, r.text
-    d2 = r.json()
-    assert d2["version_number"] == 2 and d2["status"] == "proposed"
-    r = tc.post(f"/series/{sid}/definitions/{d2['id']}/approve")
-    assert r.status_code == 200
+    assert r.status_code == 422, r.text
+    assert "congelada" in r.json()["detail"]
 
-    history = tc.get(f"/series/{sid}/definitions").json()
-    statuses = {d["version_number"]: d["status"] for d in history}
-    assert statuses == {1: "superseded", 2: "approved"}
-
-    # 5) aprobar una ya superseded -> 422
+    # 5) aprobar una ya approved -> 422
     r = tc.post(f"/series/{sid}/definitions/{d1['id']}/approve")
     assert r.status_code == 422
 
@@ -154,12 +150,25 @@ def test_manual_bible_patch_creates_version(client):
     assert v1["source"] == "manual" and v1["status"] == "approved"
     assert v1["payload"] == {"tone": "noir"}
 
-    # segunda edición: v2 manual aprobada, v1 superseded
-    tc.patch(f"/series/{sid}", json={"bible": {"tone": "thriller"}})
+    # segunda edición: BLOQUEADA — el primer PATCH bible creó una versión
+    # manual 'approved', y esa aprobación congela la identidad (DEC-048)
+    r = tc.patch(f"/series/{sid}", json={"bible": {"tone": "thriller"}})
+    assert r.status_code == 422
+    assert "congelada" in r.json()["detail"]
     history = tc.get(f"/series/{sid}/definitions").json()
-    assert {d["version_number"]: d["status"] for d in history} == {
-        1: "superseded", 2: "approved",
-    }
+    assert {d["version_number"]: d["status"] for d in history} == {1: "approved"}
+    # la biblia sigue siendo la original
+    assert tc.get(f"/series/{sid}").json()["bible"] == {"tone": "noir"}
+
+
+def _create_schema(engine):
+    from app.db.base import Base
+
+    async def setup():
+        async with engine.begin() as c:
+            await c.run_sync(Base.metadata.create_all)
+
+    asyncio.run(setup())
 
 
 def test_partial_unique_index_blocks_double_active(client):
@@ -172,19 +181,13 @@ def test_partial_unique_index_blocks_double_active(client):
     tc, _, _ = client
     sid = tc.post("/series", json={"name": "Integridad"}).json()["id"]
 
-    # obtengo la sesión real del override para tocar el repo directamente
+    # sesión real del override para tocar el repo directamente
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
     from sqlalchemy.pool import NullPool
-    from app.db.base import Base
     from tests.conftest import TEST_DB_URL
 
     engine = create_async_engine(TEST_DB_URL, poolclass=NullPool)
-
-    async def setup_schema():
-        async with engine.begin() as c:
-            await c.run_sync(Base.metadata.create_all)
-
-    asyncio.run(setup_schema())
+    _create_schema(engine)
 
     async def body():
         sm = async_sessionmaker(engine, expire_on_commit=False)
@@ -211,6 +214,8 @@ def test_partial_unique_index_blocks_double_active(client):
 def test_approve_conflict_returns_controlled_error(client, monkeypatch):
     """Si el índice viola la aprobación (carrera), la respuesta es 422
     controlada con rollback — nunca 500 ni corrupción."""
+    import asyncio
+
     tc, _, _ = client
     _definition_provider()
     sid = tc.post("/series/generate", json={}).json()["series_id"]
@@ -224,12 +229,86 @@ def test_approve_conflict_returns_controlled_error(client, monkeypatch):
     r = tc.post(f"/series/{sid}/definitions/{d1['id']}/approve")
     assert r.status_code == 200
 
-    # segunda "aprobación" que choca con la activa (carrera simulada):
-    # genero otra versión y la apruebo con el supersede simulado
-    d2 = tc.post(f"/series/{sid}/definitions/generate", json={}).json()
+    # segunda "aprobación" que choca con la activa (carrera simulada).
+    # Con DEC-048 el API bloquea la generación de versiones tras aprobar,
+    # así que la versión propuesta se inyecta a nivel de repositorio y el
+    # guard se anula para alcanzar el IntegrityError del índice.
+    import asyncio
+
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from sqlalchemy.pool import NullPool
+    from app.db.base import Base
+    from tests.conftest import TEST_DB_URL
+
+    engine = create_async_engine(TEST_DB_URL, poolclass=NullPool)
+    _create_schema(engine)
+
+    async def inject_proposed():
+        async with async_sessionmaker(engine, expire_on_commit=False)() as s:
+            repo = SeriesDefinitionRepository(s)
+            await repo.create(sid, 2, {"v": 2}, status="proposed", source="llm")
+            await s.commit()
+
+    asyncio.run(inject_proposed())
+    asyncio.run(engine.dispose())
+
+    async def _visible_active(self, series_id):
+        return None  # simula que el guard no ve la activa (carrera teórica)
+    async def _noop_supersede(self, series_id):
+        return None
+    monkeypatch.setattr(SeriesDefinitionRepository, "active_version", _visible_active)
+    monkeypatch.setattr(SeriesDefinitionRepository, "supersede_active", _noop_supersede)
+
+    d2 = [d for d in tc.get(f"/series/{sid}/definitions").json() if d["status"] == "proposed"][0]
     r = tc.post(f"/series/{sid}/definitions/{d2['id']}/approve")
     assert r.status_code == 422, r.text
     assert "versión aprobada activa" in r.json()["detail"]
 
     # el sistema queda íntegro: la sesión tras rollback sigue utilizable
     assert tc.get(f"/series/{sid}").status_code == 200
+
+
+def test_frozen_identity_after_approval(client):
+    """DEC-048: con definición aprobada, la identidad narrativa queda
+    congelada para toda la vida de la serie."""
+    tc, _, _ = client
+    _definition_provider()
+
+    # propuesta extra ANTES de aprobar: quedará huérfana tras el freeze
+    r = tc.post("/series/generate", json={})
+    d1 = r.json()
+    sid = d1["series_id"]
+    # aprobar v1 -> identidad congelada
+    assert tc.post(f"/series/{sid}/definitions/{d1['id']}/approve").status_code == 200
+
+    # una versión propuesta previa ya NO puede aprobarse (congelada)
+    r = tc.post(f"/series/{sid}/definitions/{d1['id']}/approve")
+    assert r.status_code == 422  # status approved != proposed
+
+    # 1) PATCH de bible -> 422
+    r = tc.patch(f"/series/{sid}", json={"bible": {"tone": "noir"}})
+    assert r.status_code == 422, r.text
+    assert "congelada" in r.json()["detail"]
+
+    # 2) PATCH de name/max_chapters -> permitido (no son identidad narrativa)
+    r = tc.patch(f"/series/{sid}", json={"name": "Nuevo Nombre", "max_chapters_per_season": 8})
+    assert r.status_code == 200 and r.json()["name"] == "Nuevo Nombre"
+
+    # 3) el historial queda como evidencia: v1 approved, sin más versiones
+    history = tc.get(f"/series/{sid}/definitions").json()
+    assert {d["version_number"]: d["status"] for d in history} == {1: "approved"}
+
+    # 4) la biblia no cambió (el PATCH 422 no produjo versión manual)
+    assert tc.get(f"/series/{sid}").json()["bible"]["tone"] != "noir"
+
+
+def test_unlocked_series_still_fully_mutable(client):
+    """Serie SIN definición aprobada: generation y PATCH de campos no
+    narrativos siguen operativos (el freeze solo aplica tras aprobar)."""
+    tc, _, _ = client
+    _definition_provider()
+    sid = tc.post("/series", json={"name": "Libre"}).json()["id"]
+    r = tc.patch(f"/series/{sid}", json={"name": "Libre 2"})
+    assert r.status_code == 200
+    r = tc.post(f"/series/{sid}/definitions/generate", json={})
+    assert r.status_code == 200

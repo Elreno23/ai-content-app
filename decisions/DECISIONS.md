@@ -1090,3 +1090,37 @@ activas; los métodos del repositorio documentan que ASUMEN el invariante que
 el índice garantiza; lección de depuración incorporada: pytest enmascara
 fallos de logging por nivel, y los ids para el log de rollback deben
 capturarse como parámetros, no de la fila fallida.
+
+
+---
+
+## DEC-048 Inmutabilidad de la identidad narrativa tras aprobar la definición [APROBADA — decisión del usuario, implementada; sustituye en este punto a la "reglas de reemplazo" de DEC-046]
+
+**Decisión.** Una vez aprobada la definición de una serie, su identidad
+narrativa queda congelada durante toda la vida de la serie: (1) no se puede
+generar ni aprobar una nueva definición para esa serie (incluidas versiones
+propuestas huérfanas previas a la aprobación); (2) no se puede modificar
+manualmente su bible mediante PATCH; (3) no se puede cambiar dirección
+narrativa, tono, universo o conflicto central por ninguna vía. **La
+distinción clave del usuario**: congelar la IDENTIDAD no congela la HISTORIA
+— siguen operando los acontecimientos, el desarrollo de personajes, las
+relaciones, las ubicaciones y los capítulos planificados; lo que se impide
+es que el sistema cambie arbitrariamente las reglas narrativas que dan
+coherencia a la serie. `name` y `max_chapters_per_season` no forman parte de
+la identidad narrativa: su PATCH sigue permitido.
+
+**Implementación.** Guard `_assert_identity_not_frozen` en `SeriesService`
+(422 vía `NarrativeStateError` cuando existe versión aprobada activa):
+aplicado en `generate_definition` (serie existente), `approve_definition`
+(el primer approve es el que activa el freeze) y `PATCH /series` cuando el
+body incluye `bible` (router). `POST /series/generate` (serie nueva desde
+cero) no se ve afectado.
+
+**Consecuencias.** El ciclo propuesto→aprobado solo ocurre una vez por serie
+(aprobar v1 congela; versiones propuestas pre-aprobación quedan huérfanas y
+no aprobables); el PATCH manual de bible solo es posible ANTES de la primera
+aprobación (y de hecho la congela al crear su versión manual approved); el
+versionado conserva valor de trazabilidad/historial. Reglas afectadas: R1.5
+nueva en RULES. No se han tocado (quedan fuera de esta decisión): DELETE de
+serie/temporadas/capítulos (hallazgo del DELETE destructivo sigue abierto) y
+limpieza de PNG huérfanos.

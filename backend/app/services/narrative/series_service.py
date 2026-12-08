@@ -39,6 +39,20 @@ class SeriesService:
         self.character_repo = CharacterRepository(db)
         self.location_repo = LocationRepository(db)
 
+    async def _assert_identity_not_frozen(self, series_id: int) -> None:
+        """Identidad narrativa congelada (DEC-048): con una definición
+        aprobada activa, la serie no admite nuevas definiciones ni cambios.
+
+        La historia evoluciona por el flujo (eventos, capítulos, catálogo),
+        no reescribiendo las reglas narrativas aprobadas.
+        """
+        if await self.definition_repo.active_version(series_id) is not None:
+            raise NarrativeStateError(
+                "La identidad narrativa de la serie está congelada: su "
+                "definición ya está aprobada (DEC-048) y no admite nuevas "
+                "versiones ni modificaciones."
+            )
+
     async def generate_definition(
         self,
         series_id: int | None,
@@ -49,6 +63,7 @@ class SeriesService:
 
         series_id=None crea la serie (nombre = título propuesto o fallback).
         Nunca muta characters ni bible: solo crea la versión 'proposed'.
+        Bloqueada si la serie ya tiene definición aprobada (DEC-048).
         """
         with log_op(
             "series.generate_definition", series_id=series_id, level=logging.INFO
@@ -58,6 +73,7 @@ class SeriesService:
                 series = await self.series_repo.get(series_id)
                 if series is None:
                     raise NotFoundError(f"La serie {series_id} no existe.")
+                await self._assert_identity_not_frozen(series.id)
             prompt = self._build_definition_prompt(brief, hints)
             definition = await self.provider.generate_series_definition(prompt)
             try:
@@ -115,6 +131,9 @@ class SeriesService:
             series = await self.series_repo.get(row.series_id)
             if series is None:
                 raise NotFoundError(f"La serie {row.series_id} no existe.")
+            # el primer approval activa la identidad; a partir de ahí, la
+            # serie queda congelada y ninguna versión puede reemplazarla
+            await self._assert_identity_not_frozen(series.id)
             try:
                 characters = await self._materialize_catalog(
                     series.id, payload.get("main_characters", []), "character"

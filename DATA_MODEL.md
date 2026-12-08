@@ -20,15 +20,14 @@
 ### 2.0 Definición de serie (PL-A1, DEC-045/046)
 
 - **`series_definitions`**: versiones append-only de la definición narrativa
-  (UNIQUE(series_id, version_number)); `status` CHECK
-  `proposed/approved/superseded`; `source` CHECK `llm/manual`; `payload` JSONB
-  congelado (title, premise, genre, tone, universe, central_conflict,
-  narrative_direction, endgame, main_characters, main_locations); `brief`
-  JSONB (entrada del usuario con la que se generó). El LLM solo crea versiones
-  `proposed`; la aprobación humana las pasa a `approved` y demota la activa a
-  `superseded`; el PATCH manual de `series.bible` crea una versión
-  `source='manual'` ya `approved`. La sincronización a `series.bible`
-  (campos narrativos planos) ocurre solo al aprobar.
+  (UNIQUE(series_id, version_number) + índice parcial único de una sola
+  `approved` por serie); `status` CHECK `proposed/approved/superseded`;
+  `source` CHECK `llm/manual`; `payload` JSONB congelado; `brief` JSONB
+  (entrada del usuario). El LLM solo crea versiones `proposed`; la primera
+  aprobación humana las activa y **congela la identidad narrativa de la
+  serie para siempre** (DEC-048/R1.5): a partir de ahí no hay nuevas
+  versiones ni PATCH manuales (un PATCH manual de bible antes del freeze
+  crea la versión `source='manual'` approved y congela).
 
 ### 2.1 Estructura narrativa
 - **`series`**: biblia (JSONB), `max_chapters_per_season` nullable — null

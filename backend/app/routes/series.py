@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import NarrativeStateError, NotFoundError
 from app.db.connection import get_db
 from app.dependencies import get_series_service
 from app.repositories.series_definition_repository import SeriesDefinitionRepository
@@ -161,6 +161,12 @@ async def update_series(
     if body.bible is not None:
         # PATCH manual de la biblia = nueva versión de definición aprobada
         # directamente por el usuario (DEC-045; decisión del usuario en PL-A1).
+        # Con la identidad narrativa congelada (DEC-048): bloqueado.
+        if await definition_repo.active_version(series_id) is not None:
+            raise NarrativeStateError(
+                "La identidad narrativa de la serie está congelada (DEC-048): "
+                "la biblia no puede modificarse mediante PATCH."
+            )
         try:
             version = await definition_repo.next_version_number(series_id)
             await definition_repo.supersede_active(series_id)

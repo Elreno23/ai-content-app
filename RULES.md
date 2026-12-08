@@ -41,6 +41,16 @@ la nueva planificación, es una acción explícita suya, nunca un efecto colater
 - Si se violara: borrados o reescrituras encubiertas de contenido aprobado, y
   trazabilidad rota entre lo planificado y lo producido.
 
+## 1bis. Regla: inmutabilidad de la identidad narrativa (nueva, DEC-048)
+
+R1.5 — Una vez aprobada la definición de una serie, su identidad narrativa
+queda congelada durante toda la vida de la serie: no hay nuevas definiciones,
+ni cambios de biblia, ni PATCH de la definición (guard [EXISTE] en
+`SeriesService`/routers, verificado en suite). La HISTORIA sigue evolucionando
+por el flujo (eventos, personajes, relaciones, ubicaciones, capítulos
+planificados) — lo congelado son las reglas narrativas que dan coherencia, no
+su desarrollo. `name`/`max_chapters_per_season` no son identidad narrativa.
+
 ## 2. Regla: ciclo de vida del capítulo con finalización separada
 
 **[OBJETIVO]** Decisión aprobada: `separate`. El capítulo tiene **dos ciclos de

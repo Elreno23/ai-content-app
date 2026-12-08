@@ -178,8 +178,12 @@ persistencia versionada (`series_definitions`, migración 0009).
 (DEC-045). La biblia manual deja de ser requisito para continuar. **La
 definición requiere aprobación humana explícita** (DEC-045): aprobar
 materializa personajes/ubicaciones como filas y sincroniza `series.bible`
-(campos narrativos planos); el PATCH manual de bible genera una versión
-`source='manual'` aprobada. Regeneración sin perder versiones.
+(campos narrativos planos); el PATCH manual de bible (solo posible ANTES de
+la primera aprobación) genera una versión `source='manual'` aprobada.
+**Tras la primera aprobación la identidad narrativa queda congelada para
+toda la vida de la serie (DEC-048, R1.5): sin nuevas definiciones, sin PATCH
+de bible, sin cambios de dirección/tono/universo/conflicto — la historia
+sigue evolucionando por el flujo, no reescribiendo las reglas.**
 **Estado: [APROBADO-PENDIENTE] en DEC-044 → [EXISTE] en su núcleo (generar,
 aprobar, versionado, regenerar; DEC-046).**
 
