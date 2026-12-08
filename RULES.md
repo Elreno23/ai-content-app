@@ -1,11 +1,12 @@
 # ENGINE_RULES.md — Reglas del motor narrativo y de producción
 
-> Documento consolidado de la arquitectura objetivo H3.
+> Documento consolidado de la arquitectura del motor.
 > Etiquetas: **[EXISTE]** implementado y verificado · **[OBJETIVO]** decisión aprobada,
 > no implementado · **[PENDIENTE]** decisión abierta.
 >
-> H3 no ha sido ejecutado. Estas reglas definen cómo DEBERÁ comportarse el motor; no
-> describen comportamiento actual salvo que se etiquete [EXISTE].
+> Los hitos H3.1-H3.4 se ejecutaron como M1-M4 (informes en `history/`): las reglas
+> marcadas [EXISTE] describen el código vigente; las [OBJETIVO] siguen siendo el
+> objetivo vigente hasta que el código las implemente (plan en SPEC.md §8).
 
 ---
 
@@ -131,7 +132,8 @@ un shot sin generaciones bloquea el cierre.
 
 R4.9 — [EXISTE] Sin workers: `poll_generation` es una llamada explícita que consulta
 `/history`, descarga los outputs a `backend/generated/` (gitignored) y actualiza el
-intento (`done`/`failed`). La automatización del polling queda pendiente (fase API).
+intento (`done`/`failed`). La automatización del polling queda pendiente,
+secuenciada tras la fase de planificación narrativa (SPEC.md §8.3).
 
 R4.10 — [EXISTE] Política de datos protegidos en el sistema de observabilidad
 (`app/core/logging.py`): nunca se registran prompts, salidas del LLM, workflow
@@ -187,17 +189,24 @@ R7.2 — Los proveedores externos (Ollama, ComfyUI) mantienen sus contratos actu
 
 ## 8. Índice de decisiones pendientes
 
-| # | Decisión abierta | Bloquea |
-|---|---|---|
 Índice histórico: P1, P2, P3, P9 y P10 **resueltos** (ver
 `decisions/DECISIONS.md` DEC-025..029); P6 resuelto en H3.2 (dos ejes,
-DEC-017). Pendientes actuales:
+DEC-017). Pendientes actuales (OPEN-07..14 registradas con la nueva fase
+prioritaria de planificación narrativa, DEC-044 / SPEC §8):
 
 | # | Decisión abierta | Bloquea |
 |---|---|---|
-| OPEN-01 | Mecanismo de versionado de planificaciones (era P4) | `PlanningService` |
-| OPEN-02 | Límite por defecto de capítulos (propuesta: 20; era P5) | `PlanningService` |
+| OPEN-01 | Mecanismo de versionado de planificaciones (era P4) | `PlanningService` (§8.2-C) |
+| OPEN-02 | Límite por defecto de capítulos (propuesta: 20; era P5) | `PlanningService` (§8.2-B) |
 | OPEN-03 | Re-apertura de capítulos aprobados (`narrative_approved → drafting`; era P6-b) | Flujo de trabajo |
 | OPEN-04 | Consistencia visual de personajes. Nivel prompt (`appearance_prompt` en el prompt de imagen): implementado (DEC-034). Niveles con imagen de referencia (character sheet / IP-Adapter) y LoRA: bloque con decisión propia (requiere instalar custom nodes en ComfyUI) | Campos visuales |
 | OPEN-05 | Pipeline de vídeo | Outputs de `Generation` |
 | ~~OPEN-06~~ | **RESUELTO (DEC-040, implementado)**: contexto visual interno (A) + `Scene.location_id` y `Beat <-> Character` (B). Alternativa C descartada | — |
+| OPEN-07 | Información mínima que debe proporcionar el usuario para iniciar la generación de una serie (idea, temática, brief: forma y campos) | §8.2-A |
+| OPEN-08 | ¿El sistema genera también ideas de contenido desde cero (sin brief) o se limita inicialmente a desarrollar ideas proporcionadas? Capacidad adicional posible, no asumida | §8.2-A |
+| OPEN-09 | ¿La planificación de temporada debe estar completa antes de desarrollar el primer capítulo, o puede desarrollarse con outline parcial? | §8.2-B/D |
+| OPEN-10 | Cómo se define y conserva el posible desenlace global de una serie (nivel serie vs. temporada) | §8.2-A/B |
+| OPEN-11 | Estrategia de versionado de la definición de serie y de las planificaciones (relacionada con OPEN-01) | §8.2-C |
+| OPEN-12 | Tratamiento de capítulos ya desarrollados o aprobados cuando cambia una planificación (R1.4 fija que no se modifican automáticamente; la realineación explícita del usuario carece de mecánica definida) | §8.2-C |
+| OPEN-13 | Gestión de propuestas de eventos rechazadas (¿se conservan, se exponen, se descartan?) | §8.2-E |
+| OPEN-14 | Qué operaciones requieren aprobación humana y cuáles pueden ejecutarse automáticamente (transversal a la fase) | §8.2 completa |

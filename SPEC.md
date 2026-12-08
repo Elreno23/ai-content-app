@@ -1,7 +1,8 @@
 # SPEC.md — Especificación del sistema ai-content
 
 > Documento de entrada del proyecto. Describe el sistema **tal como existe en el
-> código hoy** (migraciones 0001-0007, commits hasta la reorganización documental).
+> código hoy** (migraciones 0001-0008; estado verificado en el commit 8e5575b) y
+> mantiene el **plan de desarrollo vigente en §8**.
 > Etiquetas: **[EXISTE]** implementado y verificado · **[APROBADO-PENDIENTE]**
 > decisión aprobada sin implementar · **[PROPUESTA]** requiere aprobación.
 >
@@ -9,8 +10,9 @@
 > `RULES.md` (reglas del motor y decisiones pendientes OPEN-##) ·
 > `backend/app/schemas/*.schema.json` (contratos LLM formales) ·
 > `decisions/DECISIONS.md` (log de decisiones DEC-###) ·
-> `decisions/EQUIVALENCE_TABLE.md` (identificadores) · `history/` (informes de
-> bloques ejecutados) · `AGENTS.md` (reglas de trabajo del asistente).
+> `decisions/EQUIVALENCE_TABLE.md` (identificadores y mapa operación↔endpoint) ·
+> `history/` (informes de bloques ejecutados) · `AGENTS.md` (reglas de trabajo
+> del asistente).
 
 ---
 
@@ -21,6 +23,12 @@ estructurada (temporadas, capítulos, escenas, beats), la app desarrolla los
 capítulos individualmente con un LLM local manteniendo continuidad mediante
 datos estructurados, los valida y aprueba, y produce imágenes de los shots con
 ComfyUI.
+
+**Característica principal del producto (evolución aprobada, §8):** la
+automatización — el LLM construye y planifica el contenido narrativo a partir
+de una idea o brief del usuario, que no diseña manualmente series, personajes,
+conflictos ni temporadas. Hoy [EXISTE] la creación de la estructura sigue
+siendo manual (CRUD HTTP); la fase prioritaria del plan (§8.2) la automatiza.
 
 ## 2. Arquitectura real [EXISTE]
 
@@ -60,11 +68,11 @@ Models: Series → Season → Chapter → Scene → Beat → Shot → Generation
 
 ## 3. Modelo de datos [EXISTE]
 
-13 tablas (`migraciones 0001-0007`, PostgreSQL, Alembic):
+15 tablas (`migraciones 0001-0008`, PostgreSQL, Alembic):
 
 | Ámbito | Tablas |
 |---|---|
-| Estructura narrativa | `series`, `seasons`, `chapters` (dos ejes: `narrative_status`, `visual_status`), `scenes`, `beats` |
+| Estructura narrativa | `series`, `seasons`, `chapters` (dos ejes: `narrative_status`, `visual_status`), `scenes`, `beats` (+`beat_characters` M:N) |
 | Producción audiovisual | `shots` (por beat), `generations` (intentos por shot) |
 | Estado del mundo | `characters`, `locations`, `relationships`, `events` (+`event_characters`), `world_state_snapshots`, `rolling_summaries` |
 
@@ -111,19 +119,107 @@ Ollama + render en ComfyUI): ver `history/M4_production_plan.md`.
 | Aprobación humana + snapshot + resumen rodante encadenado | [EXISTE] |
 | Producción visual (shots, generations, poll, descarga, visual_complete) | [EXISTE] |
 | Contratos LLM + validación estricta + errores tipados → HTTP | [EXISTE] |
-| Suite de tests (124) + coherencia modelo↔migraciones | [EXISTE] |
-| Observabilidad estructurada (log_op, estados, transacciones, correlación) | [EXISTE] |
+| Suite de tests (126, estado commiteado 8e5575b) + coherencia modelo↔migraciones | [EXISTE] |
+| Observabilidad estructurada (log_op, estados, transacciones, correlación + middleware HTTP) | [EXISTE] |
 | Config externalizada (pydantic-settings) + composition root (Depends) | [EXISTE] |
 | Endpoints HTTP de negocio (CRUD + flujo narrativo + flujo visual) | [EXISTE] |
-| `PlanningService` (outline de temporada, límite, versionado) | [APROBADO-PENDIENTE] |
-| Reubicación de eventos a la aprobación (`event_proposals`) | [APROBADO-PENDIENTE] |
-| Workers/polling en background (el poll de generación sigue siendo llamada explícita) | [APROBADO-PENDIENTE] |
+| **Fase prioritaria: planificación narrativa automatizada (A-F)** | **[APROBADO-PENDIENTE] — ver §8.2** |
+| Worker ComfyUI + polling automático (secuenciado tras §8.2; el poll sigue siendo llamada explícita) | [APROBADO-PENDIENTE] |
 | Consistencia visual de personajes (referencias de imagen/LoRA) | [PROPUESTA] — OPEN-04 |
 | Pipeline de vídeo | [PROPUESTA] — OPEN-05 |
+| RAG (recuperación sobre contenido histórico) | [PROPUESTA] — sin decisión |
+| Sistema multiagente | [PROPUESTA] — sin decisión |
 | Contexto visual por escena/beat (A+B: `Scene.location_id`, `Beat <-> Character`) | [EXISTE] |
 
 ## 7. Decisiones
 
-Log único: `decisions/DECISIONS.md` (DEC-001..038 + nuevas). Pendientes:
-OPEN-01..06 (ver `RULES.md`). Equivalencias de identificadores antiguos:
+Log único: `decisions/DECISIONS.md` (DEC-001..044). Pendientes: OPEN-01..05 y
+OPEN-07..14 (ver `RULES.md` §8; OPEN-06 resuelta). Equivalencias de
+identificadores antiguos y mapa operación↔endpoint:
 `decisions/EQUIVALENCE_TABLE.md`.
+
+## 8. Plan de desarrollo
+
+Esta sección es la **ubicación única del plan vigente**: secuencia de fases y
+estado. El detalle de lo ejecutado vive en `history/`, las decisiones en
+`decisions/DECISIONS.md` y las reglas en `RULES.md` — aquí no se duplican.
+
+### 8.1 Fases ejecutadas [EXISTE]
+
+FIX-01..03 (bloques correctivos) · M1-M4 (estructura, narrativa, estado del
+mundo, producción visual) · capa API REST (30 endpoints, DEC-043) ·
+observabilidad (DEC-041) · config externalizada (DEC-042). Informes: `history/`.
+
+### 8.2 Fase prioritaria: planificación narrativa automatizada [APROBADO-PENDIENTE]
+
+**Principio funcional:** el sistema construye una serie a partir de una idea,
+temática o brief inicial. El usuario no diseña manualmente la biblia, las
+temporadas ni los capítulos: el LLM propone la estructura narrativa y el
+backend valida contratos, reglas de negocio y referencias antes de persistir
+en PostgreSQL (fuente de verdad). Restricciones vigentes: el LLM no toca la
+BD; jerarquía Serie→Temporada→Capítulo→Escena→Beat→Shot se mantiene; se
+reutilizan proveedores, servicios, repositorios y validación existentes; sin
+componentes duplicados ni infraestructura nueva sin necesidad demostrada.
+
+Secuencia interna A→B→C→D→E→F (C acopla A y B; D y E dependen de A/B; F
+cierra). Cada subfase se convertirá en hito M## cuando se apruebe su paquete
+con alcance y pruebas (regla de nomenclatura: sin M5+ sin paquete aprobado).
+
+**A. Definición de serie generada por LLM** — el LLM construye premisa,
+universo, género, tono, personajes principales, conflicto central y dirección
+narrativa, y produce la biblia narrativa estructurada. Contrato JSON nuevo con
+validaciones backend y persistencia. Revisión/regeneración sin perder
+versiones. La biblia manual deja de ser requisito para continuar.
+*Pendientes que la afectan: OPEN-07 (entrada mínima del usuario), OPEN-08
+(ideas desde cero: capacidad adicional posible, NO asumida como
+implementación), OPEN-10 (desenlace global de serie), OPEN-11 (versionado de
+la definición).*
+
+**B. PlanningService** — genera el arco narrativo de una temporada a partir de
+la definición de serie: outline completo (capítulos, títulos, loglines),
+clímax y desenlace de temporada. Respeta `max_chapters_per_season` (OPEN-02).
+Valida coherencia arco↔definición de serie. Crea automáticamente los
+capítulos con estado `planned` (R1.1: planificación y capítulos son la misma
+entidad) y persiste la relación planificación↔capítulos. *Abierto: ¿outline
+completo obligatorio antes del primer capítulo? OPEN-09.*
+
+**C. Versionado de planificaciones** — conservar versiones anteriores de la
+definición de serie y de las planificaciones; identificar la versión activa;
+vincular cada capítulo con la versión de planificación que lo originó; evitar
+sobrescrituras silenciosas de información histórica (R1.3/R1.4 vigentes:
+los capítulos ya desarrollados no se modifican automáticamente). *Mecánica
+sin definir: OPEN-11 (estrategia de versionado) y OPEN-12 (qué pasa con
+capítulos desarrollados/aprobados al cambiar una planificación).*
+
+**D. Integración con el desarrollo narrativo** — `ContextBuilder` incorpora
+la definición de serie y la planificación de la temporada al contexto;
+`ChapterService` desarrolla cada capítulo respetando su logline y su posición
+en el arco; la continuidad se mantiene con capítulos anteriores, snapshots y
+resumen rodante; las reglas actuales de escenas/beats/estructura JSON se
+conservan; sin duplicar responsabilidades de `ContextBuilder`,
+`ChapterService` ni repositorios.
+
+**E. Gestión de propuestas de eventos** — separar las propuestas del LLM de
+los acontecimientos oficiales: las propuestas se guardan durante el desarrollo
+narrativo; las aceptadas se convierten en eventos oficiales tras la aprobación
+narrativa, actualizando snapshot y resumen rodante con los aceptados
+(corresponde a la reubicación `event_proposals` ya aprobada). *Tratamiento de
+propuestas rechazadas: OPEN-13.*
+
+**F. Revisión y simplificación de la API** — auditar los 30 endpoints
+(redundantes vs. necesarios, sin eliminar sin justificación), orientar la API
+a los flujos principales del producto y permitir que una operación coordine
+internamente varios servicios cuando corresponda, de modo que el futuro
+frontend no orqueste operaciones internas manualmente. Se mantienen los
+endpoints de consulta, revisión, aprobación y administración.
+
+### 8.3 Fases posteriores (secuenciadas tras §8.2) [APROBADO-PENDIENTE]
+
+- Worker independiente de ComfyUI y automatización del polling (hoy
+  `poll_generation` es llamada explícita, R4.9).
+- Otras automatizaciones de producción.
+
+### 8.4 Capacidades futuras [PROPUESTA — fuera de esta fase salvo dependencia demostrada]
+
+RAG · generación de vídeo (OPEN-05) · consistencia visual avanzada con
+referencias/LoRA (OPEN-04) · sistema multiagente.

@@ -873,3 +873,68 @@ payloads y `reset_context` al cerrar); la suite de API
 usa `FakeProvider`/`FakeBridge` conforme a los contratos reales (el fake
 violó una vez el contrato de `get_history` y el test lo cazó: señal de que
 los fakes deben replicar los contratos, no solo las formas).
+
+
+---
+
+## DEC-044 Plan de desarrollo actualizado: fase prioritaria de planificación narrativa automatizada [APROBADA — decisión del usuario; plan incorporado a SPEC §8, sin implementación todavía]
+
+**Decisión.** Se incorpora al plan la fase prioritaria **sistema de
+planificación narrativa automatizada** (SPEC §8.2, subfases A-F), situada
+ANTES del worker de ComfyUI y de otras automatizaciones. Principio aprobado:
+el LLM construye y planifica el contenido narrativo a partir de una idea,
+temática o brief; el usuario no diseña manualmente biblia, series,
+personajes, conflictos ni temporadas; el backend valida contratos, reglas y
+referencias antes de persistir. Subfases: A) definición de serie generada por
+LLM (biblia estructurada, contrato JSON, versionado de revisiones; la
+generación de ideas desde cero queda como capacidad adicional posible, NO
+asumida); B) PlanningService (arco y outline de temporada, títulos/loglines,
+clímax/desenlace, `max_chapters_per_season`, coherencia con la definición,
+creación automática de capítulos `planned`); C) versionado de definición y
+planificaciones con vínculo capítulo↔versión y sin sobrescrituras silenciosas
+(R1.3/R1.4 vigentes); D) integración en ContextBuilder/ChapterService
+respetando logline y posición en el arco, sin duplicar responsabilidades; E)
+propuestas de eventos separadas de eventos oficiales (aceptadas → oficiales
+al aprobar; corresponde a `event_proposals`); F) revisión de la API
+(redundantes vs. necesarios, operaciones que coordinen servicios, sin
+eliminaciones sin justificar).
+
+**Reordenación de prioridades.** Tras completar y verificar §8.2: worker
+independiente de ComfyUI y polling automático (§8.3). Quedan como capacidades
+futuras sin dependencia demostrada (§8.4): RAG, vídeo (OPEN-05), consistencia
+visual avanzada (OPEN-04), multiagente.
+
+**Ubicación del plan.** El plan no tenía ubicación única (disperso entre SPEC
+§6, RULES §8 e history/): se resuelve sin crear documento nuevo declarando
+SPEC §8 como ubicación única del plan vigente (spec = documento contenedor de
+arquitectura y plan; history conserva los informes de hitos ejecutados;
+RULES §8 conserva el índice de pendientes con referencia a §8.2). No existe
+roadmap paralelo.
+
+**Registro de pendientes.** Se registran OPEN-07..OPEN-14 (entrada mínima del
+usuario, ideas desde cero, outline completo previo al primer capítulo,
+desenlace global de serie, estrategia de versionado de definición,
+tratamiento de capítulos desarrollados/aprobados al replanificar, gestión de
+propuestas rechazadas, operaciones con aprobación humana). Son decisiones
+abiertas: no se cierra ninguna ni se convierte en regla aprobada.
+
+**Motivo.** La automatización es la característica principal del producto; el
+estado actual exige crear manualmente la estructura antes de poder desarrollar
+capítulos, lo que limita el valor del motor ya implementado.
+
+**Alternativas descartadas.** Documento de roadmap separado (rompería la
+regla de no crear documentos paralelos y duplicaría trazabilidad); renumerar
+los hitos M5+ para esta fase (prohibido hasta tener paquete aprobado con
+alcance y pruebas); incluir RAG/vídeo/multiagente en la fase (sin dependencia
+demostrada).
+
+**Consecuencias.** Ningún cambio de código, esquemas, endpoints ni migraciones
+en esta decisión (solo documental). Las entidades/contratos que la fase
+necesite (definición de serie versionada, versiones de planificación,
+propuestas de eventos) NO existen todavía y no se documentan como modelo de
+datos vigente; se definirán al implementar cada subfase con su paquete
+aprobado. La suite reportada (127 tests) corresponde al estado verificado
+tras la corrección autorizada de 2 defectos que aparecieron en el working
+tree sin commitear (await eliminado en chapters.py ×2; return con cuerpo en
+endpoint 204; colon inválido en seasons.py detectado después). Los cambios
+benignos de formato/renombrado presentes en el working tree se conservan.

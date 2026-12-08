@@ -1,6 +1,6 @@
 # DATA_MODEL.md — Modelo de datos y estado del mundo
 
-> Describe las 13 tablas reales (migraciones 0001-0007) y las reglas del estado
+> Describe las 15 tablas reales (migraciones 0001-0008) y las reglas del estado
 > narrativo. Fuente de verdad del esquema: `Base.metadata` + migraciones Alembic;
 > la coherencia entre ambos está vigilada por `tests/test_migration_coherence.py`.
 
@@ -15,7 +15,7 @@
 - La validación backend (`propose_validate`) es la única puerta de entrada al
   estado del mundo.
 
-## 2. Tablas reales (migraciones 0001-0007) [EXISTE]
+## 2. Tablas reales (migraciones 0001-0008) [EXISTE]
 
 ### 2.1 Estructura narrativa
 - **`series`**: biblia (JSONB), `max_chapters_per_season` nullable (OPEN-02: sin
@@ -28,7 +28,8 @@
   visual_complete)`; índice sobre el eje narrativo.
 - **`scenes`**: numeración por capítulo; `summary`; `location_id` FK nullable a
   `locations` (ON DELETE SET NULL) — resuelta en DEC-040.
-- **`beats`**: numeración por escena; `content` NOT NULL.
+- **`beats`**: numeración por escena; `content` NOT NULL; enlaces N:M con
+  personajes vía `beat_characters` (migración 0008, DEC-040).
 
 ### 2.2 Producción audiovisual
 - **`shots`**: por beat (UNIQUE(beat_id, number)); `description`; `prompt_text`
