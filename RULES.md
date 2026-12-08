@@ -19,11 +19,14 @@ R1.1 — Los capítulos planificados son **entidades reales** con estado `planne
 lista de texto paralela. La planificación y los capítulos son la misma entidad en dos
 momentos del ciclo de vida (evita duplicidad y divergencia outline↔capítulos).
 
-R1.2 — El límite de capítulos por temporada es **configurable por serie**. Propuesta
-( marcada como propuesta, no decisión formal): valor por defecto 20. [PENDIENTE]
+R1.2 — [OBJETIVO] El límite de capítulos por temporada es **configurable por
+serie**: valor por defecto 20 cuando `max_chapters_per_season` es null
+(DEC-045; implementación en PL-B1).
 
-R1.3 — Las planificaciones **pueden modificarse conservando sus versiones anteriores**.
-Mecanismo de versionado (tabla de versiones vs. snapshots) **[PENDIENTE]**.
+R1.3 — [OBJETIVO] Las planificaciones y las definiciones de serie **se
+versionan en tablas independientes append-only** con versión activa y vínculo
+capítulo↔versión (DEC-045; implementación en PL-C1). La regeneración nunca
+sobrescribe.
 
 R1.4 — Los capítulos **ya desarrollados no se modifican automáticamente** cuando cambia
 una planificación. Un cambio de planificación afecta solo a capítulos en estado
@@ -172,8 +175,9 @@ decisiones abiertas del schema (taxonomía de tipos, mecanismo de referencias).
 
 R6.3 — El rechazo de propuestas usa el contrato de errores existente [EXISTE]
 (`LLMResponseError` para no-conformidad estructural; errores de dominio del mismo árbol
-`AppError` para semántica). La semántica de rechazo total vs. parcial del conjunto de
-propuestas **[PENDIENTE]**.
+`AppError` para semántica). Con la reubicación de propuestas (PL-E1, DEC-045),
+las rechazadas se conservan con estado y motivo (auditoría), no solo como warnings
+efímeros.
 
 ## 7. Regla: independencia de la lógica de negocio
 
@@ -191,22 +195,15 @@ R7.2 — Los proveedores externos (Ollama, ComfyUI) mantienen sus contratos actu
 
 Índice histórico: P1, P2, P3, P9 y P10 **resueltos** (ver
 `decisions/DECISIONS.md` DEC-025..029); P6 resuelto en H3.2 (dos ejes,
-DEC-017). Pendientes actuales (OPEN-07..14 registradas con la nueva fase
-prioritaria de planificación narrativa, DEC-044 / SPEC §8):
+DEC-017). El paquete PL-0 resolvió OPEN-01/02 y 07..14 (DEC-045, aprobado,
+sin implementar todavía — los mecanismos se materializan en los paquetes
+PL-A1..E1, SPEC §8.2). Pendientes actuales:
 
 | # | Decisión abierta | Bloquea |
 |---|---|---|
-| OPEN-01 | Mecanismo de versionado de planificaciones (era P4) | `PlanningService` (§8.2-C) |
-| OPEN-02 | Límite por defecto de capítulos (propuesta: 20; era P5) | `PlanningService` (§8.2-B) |
 | OPEN-03 | Re-apertura de capítulos aprobados (`narrative_approved → drafting`; era P6-b) | Flujo de trabajo |
 | OPEN-04 | Consistencia visual de personajes. Nivel prompt (`appearance_prompt` en el prompt de imagen): implementado (DEC-034). Niveles con imagen de referencia (character sheet / IP-Adapter) y LoRA: bloque con decisión propia (requiere instalar custom nodes en ComfyUI) | Campos visuales |
 | OPEN-05 | Pipeline de vídeo | Outputs de `Generation` |
 | ~~OPEN-06~~ | **RESUELTO (DEC-040, implementado)**: contexto visual interno (A) + `Scene.location_id` y `Beat <-> Character` (B). Alternativa C descartada | — |
-| OPEN-07 | Información mínima que debe proporcionar el usuario para iniciar la generación de una serie (idea, temática, brief: forma y campos) | §8.2-A |
-| OPEN-08 | ¿El sistema genera también ideas de contenido desde cero (sin brief) o se limita inicialmente a desarrollar ideas proporcionadas? Capacidad adicional posible, no asumida | §8.2-A |
-| OPEN-09 | ¿La planificación de temporada debe estar completa antes de desarrollar el primer capítulo, o puede desarrollarse con outline parcial? | §8.2-B/D |
-| OPEN-10 | Cómo se define y conserva el posible desenlace global de una serie (nivel serie vs. temporada) | §8.2-A/B |
-| OPEN-11 | Estrategia de versionado de la definición de serie y de las planificaciones (relacionada con OPEN-01) | §8.2-C |
-| OPEN-12 | Tratamiento de capítulos ya desarrollados o aprobados cuando cambia una planificación (R1.4 fija que no se modifican automáticamente; la realineación explícita del usuario carece de mecánica definida) | §8.2-C |
-| OPEN-13 | Gestión de propuestas de eventos rechazadas (¿se conservan, se exponen, se descartan?) | §8.2-E |
-| OPEN-14 | Qué operaciones requieren aprobación humana y cuáles pueden ejecutarse automáticamente (transversal a la fase) | §8.2 completa |
+| ~~OPEN-01/02~~ | **RESUELTAS (DEC-045, sin implementar)**: versionado en tablas independientes (OPEN-01/11) · límite 20 por defecto configurable (OPEN-02) | PL-C1 / PL-B1 |
+| ~~OPEN-07..14~~ | **RESUELTAS (DEC-045, sin implementar)**: brief opcional · ideas desde cero · plan completa antes del primer capítulo · desenlace global desde la definición · aprobación humana de definición y plan · regeneración reorganiza capítulos `planned` · propuestas rechazadas conservadas con estado y motivo | Paquetes PL-A1..E1 (§8.2) |

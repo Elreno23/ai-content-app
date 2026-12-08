@@ -18,8 +18,9 @@
 ## 2. Tablas reales (migraciones 0001-0008) [EXISTE]
 
 ### 2.1 Estructura narrativa
-- **`series`**: biblia (JSONB), `max_chapters_per_season` nullable (OPEN-02: sin
-  default decidido).
+- **`series`**: biblia (JSONB), `max_chapters_per_season` nullable — null
+  significa límite por defecto 20 (DEC-045; la aplicación del límite llega con
+  PL-B1).
 - **`seasons`**: numeración única por serie; FK CASCADE.
 - **`chapters`**: numeración única por temporada; `logline`; `summary`
   (persistida en develop — DEC-021); **dos ejes de estado** con CHECK:

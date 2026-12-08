@@ -938,3 +938,69 @@ tras la corrección autorizada de 2 defectos que aparecieron en el working
 tree sin commitear (await eliminado en chapters.py ×2; return con cuerpo en
 endpoint 204; colon inválido en seasons.py detectado después). Los cambios
 benignos de formato/renombrado presentes en el working tree se conservan.
+
+
+---
+
+## DEC-045 Resolución del paquete de decisiones PL-0 (OPEN-01, 02, 07..14) [APROBADA — decisión del usuario; sin implementación todavía]
+
+**Decisiones registradas** (9, cierran todas las pendientes de la fase de
+planificación salvo OPEN-03):
+
+1. **OPEN-07 — Entrada del usuario: brief opcional.** El campo de entrada para
+   generar la definición de serie es nullable. Alternativa descartada: brief
+   obligatorio (limitaría la automatización). Consecuencia: las validaciones de
+   entrada y el prompt deben manejar ausencia de brief.
+2. **OPEN-08 — Ideas desde cero: sí.** El sistema puede generar la definición
+   sin brief: el LLM propone la serie completa. Alternativa descartada: exigir
+   brief siempre. Consecuencia: menor control editorial en ese modo; se combina
+   con 1 (mismo contrato de entrada con campo opcional).
+3. **OPEN-09 — Planificación completa antes del primer capítulo.** Puerta de
+   desarrollo: una temporada no puede desarrollar su primer capítulo sin
+   planificación de temporada completa y aprobada (mecánica en PL-B1/D1).
+   Alternativa descartada: permitir desarrollo con outline parcial (riesgo de
+   arco incoherente). Refuerza R1.
+4. **OPEN-10 — Desenlace global: definido desde el principio.** La definición
+   de serie incluye el desenlace global (campo del contrato de PL-A1) para que
+   toda la planificación se derive de él. Alternativa descartada: desenlace
+   solo por temporada (perdería la dirección de largo plazo).
+5. **OPEN-11 (+OPEN-01) — Versionado: tablas independientes.** Tablas
+   append-only separadas para definiciones de serie y planificaciones de
+   temporada, con versión activa y vínculo capítulo↔versión. Alternativas
+   descartadas: JSONB + tabla de versiones (consultas complejas) y reemplazo
+   directo sin versiones (viola R1.3). Consecuencia: migraciones nuevas en
+   PL-C1; PL-A1/PL-B1 persistirán ya en el esquema versionado para evitar
+   re-trabajo.
+6. **OPEN-02 — Capítulos por temporada: 20 por defecto, configurable** por
+   serie vía `max_chapters_per_season` (nullable = default 20). Alternativa
+   descartada: exigir el límite por serie. Refuerza R1.2.
+7. **OPEN-14 — Aprobación humana: definición y planificación.** La definición
+   de serie y la planificación de temporada requieren aprobación humana
+   explícita (estados propuesto/aprobado en sus versiones); develop y poll
+   siguen siendo operaciones automáticas; approve-narrative y approve/reject
+   de generations ya son humanos. Alternativa descartada: aprobación solo de
+   capítulos (la deriva narrativa nacería aguas arriba). Consecuencia: los
+   endpoints de generación de definición y plan deben exponer aceptación/
+   regeneración.
+8. **OPEN-12 — Regeneración del plan: reorganizar capítulos no desarrollados.**
+   Al regenerar una planificación, los capítulos en `planned` se reorganizan
+   (recreados desde la nueva versión); los desarrollados/aprobados quedan
+   anclados a su versión original sin modificación (R1.4 vigente).
+   Alternativa descartada: solo avisos sin reorganización (obligaría al
+   frontend a orquestar el borrado/recreo).
+9. **OPEN-13 — Eventos rechazados: conservar estado y motivo.** Las propuestas
+   de eventos rechazadas se persisten con su estado (accepted/rejected/pending)
+   y los motivos de rechazo (auditoría del LLM). Alternativa descartada:
+   descartarlas (estado actual: solo warnings efímeros). Consecuencia: la tabla
+   `event_proposals` de PL-E1 almacena también las rechazadas.
+
+**Motivo.** PL-0 aprobado como paquete de decisiones previas a la
+implementación (análisis A-F, DEC-044): los contratos y la persistencia de
+PL-A1/PL-B1 dependían de estas decisiones.
+
+**Consecuencias.** Ningún cambio de código en esta decisión (solo documental);
+las reglas afectadas (R1.2, R1.3, R6.2/6.3) pasan de [PENDIENTE] a
+[OBJETIVO] con mecanismos definidos; OPEN-03 (re-apertura de capítulos
+aprobados) sigue abierta y fuera de la fase; los detalles de mecanización
+(estados exactos, campos de las tablas versionadas, puertas) se definen en los
+paquetes PL-A1..E1 al implementarlos, no aquí.

@@ -133,8 +133,9 @@ Ollama + render en ComfyUI): ver `history/M4_production_plan.md`.
 
 ## 7. Decisiones
 
-Log único: `decisions/DECISIONS.md` (DEC-001..044). Pendientes: OPEN-01..05 y
-OPEN-07..14 (ver `RULES.md` §8; OPEN-06 resuelta). Equivalencias de
+Log único: `decisions/DECISIONS.md` (DEC-001..045). Pendientes: solo OPEN-03,
+04 y 05 (ver `RULES.md` §8; OPEN-01/02 y 07..14 resueltas en DEC-045 sin
+implementar todavía; OPEN-06 resuelta e implementada). Equivalencias de
 identificadores antiguos y mapa operación↔endpoint:
 `decisions/EQUIVALENCE_TABLE.md`.
 
@@ -166,30 +167,30 @@ cierra). Cada subfase se convertirá en hito M## cuando se apruebe su paquete
 con alcance y pruebas (regla de nomenclatura: sin M5+ sin paquete aprobado).
 
 **A. Definición de serie generada por LLM** — el LLM construye premisa,
-universo, género, tono, personajes principales, conflicto central y dirección
-narrativa, y produce la biblia narrativa estructurada. Contrato JSON nuevo con
-validaciones backend y persistencia. Revisión/regeneración sin perder
-versiones. La biblia manual deja de ser requisito para continuar.
-*Pendientes que la afectan: OPEN-07 (entrada mínima del usuario), OPEN-08
-(ideas desde cero: capacidad adicional posible, NO asumida como
-implementación), OPEN-10 (desenlace global de serie), OPEN-11 (versionado de
-la definición).*
+universo, género, tono, personajes principales, conflicto central, dirección
+narrativa y **desenlace global (definido desde el principio)**, y produce la
+biblia narrativa estructurada. Contrato JSON nuevo con validaciones backend y
+persistencia (en el esquema versionado de PL-C1). **Entrada: brief opcional;
+el sistema también genera ideas desde cero** (DEC-045). La biblia manual deja
+de ser requisito para continuar. **La definición requiere aprobación humana
+explícita** (DEC-045). Revisión/regeneración sin perder versiones.
 
 **B. PlanningService** — genera el arco narrativo de una temporada a partir de
-la definición de serie: outline completo (capítulos, títulos, loglines),
-clímax y desenlace de temporada. Respeta `max_chapters_per_season` (OPEN-02).
-Valida coherencia arco↔definición de serie. Crea automáticamente los
-capítulos con estado `planned` (R1.1: planificación y capítulos son la misma
-entidad) y persiste la relación planificación↔capítulos. *Abierto: ¿outline
-completo obligatorio antes del primer capítulo? OPEN-09.*
+la definición de serie aprobada: outline completo (capítulos, títulos,
+loglines), clímax y desenlace de temporada. Respeta
+`max_chapters_per_season` (default 20, configurable — DEC-045). Valida
+coherencia arco↔definición de serie. Crea automáticamente los capítulos con
+estado `planned` (R1.1) y persiste la relación planificación↔capítulos.
+**La planificación requiere aprobación humana** (DEC-045) y **es puerta del
+desarrollo: la temporada completa se planifica antes del primer capítulo**
+(DEC-045).
 
-**C. Versionado de planificaciones** — conservar versiones anteriores de la
-definición de serie y de las planificaciones; identificar la versión activa;
-vincular cada capítulo con la versión de planificación que lo originó; evitar
-sobrescrituras silenciosas de información histórica (R1.3/R1.4 vigentes:
-los capítulos ya desarrollados no se modifican automáticamente). *Mecánica
-sin definir: OPEN-11 (estrategia de versionado) y OPEN-12 (qué pasa con
-capítulos desarrollados/aprobados al cambiar una planificación).*
+**C. Versionado de planificaciones** — **tablas independientes append-only**
+para definiciones de serie y planificaciones, con versión activa y vínculo
+capítulo↔versión (DEC-045). Regenerar nunca sobrescribe (R1.3/R1.4): los
+capítulos ya desarrollados/aprobados quedan anclados a su versión y **los
+capítulos `planned` se reorganizan con la nueva versión** al regenerar
+(DEC-045).
 
 **D. Integración con el desarrollo narrativo** — `ContextBuilder` incorpora
 la definición de serie y la planificación de la temporada al contexto;
@@ -203,8 +204,8 @@ conservan; sin duplicar responsabilidades de `ContextBuilder`,
 los acontecimientos oficiales: las propuestas se guardan durante el desarrollo
 narrativo; las aceptadas se convierten en eventos oficiales tras la aprobación
 narrativa, actualizando snapshot y resumen rodante con los aceptados
-(corresponde a la reubicación `event_proposals` ya aprobada). *Tratamiento de
-propuestas rechazadas: OPEN-13.*
+(corresponde a la reubicación `event_proposals` ya aprobada). **Las
+rechazadas se conservan con estado y motivo** (DEC-045).
 
 **F. Revisión y simplificación de la API** — auditar los 30 endpoints
 (redundantes vs. necesarios, sin eliminar sin justificación), orientar la API
