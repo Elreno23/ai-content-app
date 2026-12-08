@@ -23,10 +23,13 @@ R1.2 — [OBJETIVO] El límite de capítulos por temporada es **configurable por
 serie**: valor por defecto 20 cuando `max_chapters_per_season` es null
 (DEC-045; implementación en PL-B1).
 
-R1.3 — [OBJETIVO] Las planificaciones y las definiciones de serie **se
-versionan en tablas independientes append-only** con versión activa y vínculo
-capítulo↔versión (DEC-045; implementación en PL-C1). La regeneración nunca
-sobrescribe.
+R1.3 — Las definiciones de serie y las planificaciones **se versionan en
+tablas independientes append-only** con versión activa (DEC-045). La
+regeneración nunca sobrescribe.
+[EXISTE] definiciones de serie (`series_definitions`, PL-A1/DEC-046: proposed
+→ approved → superseded; PATCH manual de bible = versión manual aprobada).
+[OBJETIVO] planificaciones de temporada + vínculo capítulo↔versión
+(implementación en PL-C1).
 
 R1.4 — Los capítulos **ya desarrollados no se modifican automáticamente** cuando cambia
 una planificación. Un cambio de planificación afecta solo a capítulos en estado

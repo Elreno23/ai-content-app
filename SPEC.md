@@ -1,7 +1,7 @@
 # SPEC.md — Especificación del sistema ai-content
 
 > Documento de entrada del proyecto. Describe el sistema **tal como existe en el
-> código hoy** (migraciones 0001-0008; estado verificado en el commit 8e5575b) y
+> código hoy** (migraciones 0001-0009; estado PL-A1) y
 > mantiene el **plan de desarrollo vigente en §8**.
 > Etiquetas: **[EXISTE]** implementado y verificado · **[APROBADO-PENDIENTE]**
 > decisión aprobada sin implementar · **[PROPUESTA]** requiere aprobación.
@@ -45,6 +45,8 @@ HTTP: main.py — health "/" + 9 exception handlers (404/422/500/502/503/504)
   (poll mutante, approve/reject). Contratos In/Out en
   app/schemas/api_models.py (separados de los contratos LLM).
 Services/narrative:
+  SeriesService        generate_definition (LLM propone, vN 'proposed')
+                       + approve_definition (materializa catálogo, bible)
   ChapterService       develop_chapter() + approve_narrative() (transacciones atómicas)
   WorldStateService    propose_validate (P2/P3/P9) + freeze snapshot + resumen encadenado
   ContextBuilder       biblia + loglines + resumen rodante + último snapshot + fichas
@@ -59,16 +61,16 @@ Core/logging          observabilidad estructurada (JSON|texto por entorno):
                        log_op (start/finish/duración/error) en las 7 operaciones,
                        state_change, tx_commit/tx_rollback, validation_rejected,
                        correlación por contextvars; sin payloads ni datos sensibles
-Repositories: 12 (series, season, chapter, scene, beat, shot, generation,
-              character, location, relationship, event, world_state)
-Models: Series → Season → Chapter → Scene → Beat → Shot → Generation
+Repositories: 13 (series, series_definition, season, chapter, scene, beat,
+              shot, generation, character, location, relationship, event, world_state)
+Models: Series (+SeriesDefinition) → Season → Chapter → Scene → Beat → Shot → Generation
         + Character, Location, CharacterRelationship, Event(+event_characters),
         WorldStateSnapshot, RollingSummary
 ```
 
 ## 3. Modelo de datos [EXISTE]
 
-15 tablas (`migraciones 0001-0008`, PostgreSQL, Alembic):
+16 tablas (`migraciones 0001-0009`, PostgreSQL, Alembic):
 
 | Ámbito | Tablas |
 |---|---|
@@ -119,11 +121,12 @@ Ollama + render en ComfyUI): ver `history/M4_production_plan.md`.
 | Aprobación humana + snapshot + resumen rodante encadenado | [EXISTE] |
 | Producción visual (shots, generations, poll, descarga, visual_complete) | [EXISTE] |
 | Contratos LLM + validación estricta + errores tipados → HTTP | [EXISTE] |
-| Suite de tests (126, estado commiteado 8e5575b) + coherencia modelo↔migraciones | [EXISTE] |
+| Suite de tests (137, estado PL-A1) + coherencia modelo↔migraciones | [EXISTE] |
 | Observabilidad estructurada (log_op, estados, transacciones, correlación + middleware HTTP) | [EXISTE] |
 | Config externalizada (pydantic-settings) + composition root (Depends) | [EXISTE] |
 | Endpoints HTTP de negocio (CRUD + flujo narrativo + flujo visual) | [EXISTE] |
-| **Fase prioritaria: planificación narrativa automatizada (A-F)** | **[APROBADO-PENDIENTE] — ver §8.2** |
+| Definición de serie por LLM: generar/aprobar/versionar (PL-A1, migración 0009) | [EXISTE] |
+| **Fase prioritaria: planificación narrativa automatizada (resto de A-F)** | **[APROBADO-PENDIENTE] — ver §8.2** |
 | Worker ComfyUI + polling automático (secuenciado tras §8.2; el poll sigue siendo llamada explícita) | [APROBADO-PENDIENTE] |
 | Consistencia visual de personajes (referencias de imagen/LoRA) | [PROPUESTA] — OPEN-04 |
 | Pipeline de vídeo | [PROPUESTA] — OPEN-05 |
@@ -133,7 +136,7 @@ Ollama + render en ComfyUI): ver `history/M4_production_plan.md`.
 
 ## 7. Decisiones
 
-Log único: `decisions/DECISIONS.md` (DEC-001..045). Pendientes: solo OPEN-03,
+Log único: `decisions/DECISIONS.md` (DEC-001..046). Pendientes: solo OPEN-03,
 04 y 05 (ver `RULES.md` §8; OPEN-01/02 y 07..14 resueltas en DEC-045 sin
 implementar todavía; OPEN-06 resuelta e implementada). Equivalencias de
 identificadores antiguos y mapa operación↔endpoint:
@@ -170,10 +173,15 @@ con alcance y pruebas (regla de nomenclatura: sin M5+ sin paquete aprobado).
 universo, género, tono, personajes principales, conflicto central, dirección
 narrativa y **desenlace global (definido desde el principio)**, y produce la
 biblia narrativa estructurada. Contrato JSON nuevo con validaciones backend y
-persistencia (en el esquema versionado de PL-C1). **Entrada: brief opcional;
-el sistema también genera ideas desde cero** (DEC-045). La biblia manual deja
-de ser requisito para continuar. **La definición requiere aprobación humana
-explícita** (DEC-045). Revisión/regeneración sin perder versiones.
+persistencia versionada (`series_definitions`, migración 0009).
+**Entrada: brief opcional; el sistema también genera ideas desde cero**
+(DEC-045). La biblia manual deja de ser requisito para continuar. **La
+definición requiere aprobación humana explícita** (DEC-045): aprobar
+materializa personajes/ubicaciones como filas y sincroniza `series.bible`
+(campos narrativos planos); el PATCH manual de bible genera una versión
+`source='manual'` aprobada. Regeneración sin perder versiones.
+**Estado: [APROBADO-PENDIENTE] en DEC-044 → [EXISTE] en su núcleo (generar,
+aprobar, versionado, regenerar; DEC-046).**
 
 **B. PlanningService** — genera el arco narrativo de una temporada a partir de
 la definición de serie aprobada: outline completo (capítulos, títulos,

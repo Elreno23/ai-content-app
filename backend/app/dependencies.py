@@ -21,6 +21,7 @@ from app.services.ai.providers.ollama_provider import OllamaProvider
 from app.services.ai.visual_bridge import ComfyUIBridge
 from app.services.narrative.chapter_service import ChapterService
 from app.services.narrative.generation_service import GenerationService
+from app.services.narrative.series_service import SeriesService
 from app.services.narrative.visual_service import VisualService
 from app.services.narrative.world_state_service import WorldStateService
 
@@ -43,6 +44,13 @@ def get_comfy_bridge() -> ComfyUIBridge:
         base_url=s.comfy_base_url,
         output_dir=Path(s.generated_output_dir),
     )
+
+
+def get_series_service(
+    db: AsyncSession = Depends(get_db),
+    provider: BaseAIProvider = Depends(get_ollama_provider),
+) -> SeriesService:
+    return SeriesService(db, provider)
 
 
 def get_chapter_service(

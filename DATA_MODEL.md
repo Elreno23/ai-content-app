@@ -1,6 +1,6 @@
 # DATA_MODEL.md — Modelo de datos y estado del mundo
 
-> Describe las 15 tablas reales (migraciones 0001-0008) y las reglas del estado
+> Describe las 16 tablas reales (migraciones 0001-0009) y las reglas del estado
 > narrativo. Fuente de verdad del esquema: `Base.metadata` + migraciones Alembic;
 > la coherencia entre ambos está vigilada por `tests/test_migration_coherence.py`.
 
@@ -15,7 +15,20 @@
 - La validación backend (`propose_validate`) es la única puerta de entrada al
   estado del mundo.
 
-## 2. Tablas reales (migraciones 0001-0008) [EXISTE]
+## 2. Tablas reales (migraciones 0001-0009) [EXISTE]
+
+### 2.0 Definición de serie (PL-A1, DEC-045/046)
+
+- **`series_definitions`**: versiones append-only de la definición narrativa
+  (UNIQUE(series_id, version_number)); `status` CHECK
+  `proposed/approved/superseded`; `source` CHECK `llm/manual`; `payload` JSONB
+  congelado (title, premise, genre, tone, universe, central_conflict,
+  narrative_direction, endgame, main_characters, main_locations); `brief`
+  JSONB (entrada del usuario con la que se generó). El LLM solo crea versiones
+  `proposed`; la aprobación humana las pasa a `approved` y demota la activa a
+  `superseded`; el PATCH manual de `series.bible` crea una versión
+  `source='manual'` ya `approved`. La sincronización a `series.bible`
+  (campos narrativos planos) ocurre solo al aprobar.
 
 ### 2.1 Estructura narrativa
 - **`series`**: biblia (JSONB), `max_chapters_per_season` nullable — null

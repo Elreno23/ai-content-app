@@ -131,3 +131,14 @@ Errores: 404 = recurso inexistente (`NotFoundError`), 422 = puerta de estado
 (`NarrativeStateError`) o validación de body, 409 = nombre de personaje
 duplicado en la serie (`uq_characters_series_name`), 500/502/503/504 = fallos
 internos/LLM/ComfyUI según handlers previos.
+
+## Definición de serie (PL-A1, DEC-046)
+
+| Operación | Endpoint |
+|---|---|
+| SeriesService.generate_definition (serie nueva, desde cero) | `POST /series/generate` |
+| SeriesService.generate_definition (nueva versión) | `POST /series/{sid}/definitions/generate` |
+| SeriesService.approve_definition | `POST /series/{sid}/definitions/{vid}/approve` |
+| SeriesService.list_definitions | `GET /series/{sid}/definitions` |
+| SeriesService.get_definition | `GET /series/{sid}/definitions/{vid}` |
+| PATCH manual de bible | `PATCH /series/{id}` (bible != null → versión manual) |

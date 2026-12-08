@@ -47,6 +47,28 @@ class SeriesOut(Out):
     max_chapters_per_season: int | None
 
 
+class SeriesHintsIn(StrictIn):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    genre: str | None = Field(default=None, min_length=1, max_length=100)
+    tone: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+class SeriesGenerateIn(StrictIn):
+    """Entrada de generación de definición: brief opcional (DEC-045)."""
+    brief: str | None = None
+    hints: SeriesHintsIn | None = None
+
+
+class SeriesDefinitionOut(Out):
+    id: int
+    series_id: int
+    version_number: int
+    status: str
+    source: str
+    payload: dict
+    brief: dict | None
+
+
 # --- Seasons ---
 
 class SeasonIn(StrictIn):
@@ -194,6 +216,13 @@ class GenerationOut(Out):
 
 # --- Resultados de flujo ---
 
+class ApproveDefinitionOutcome(BaseModel):
+    """Resultado de POST /series/{sid}/definitions/{vid}/approve (PL-A1)."""
+    model_config = ConfigDict(from_attributes=True)
+    series: SeriesOut
+    definition: SeriesDefinitionOut
+    characters: list[CharacterOut]
+
 class DevelopResultOut(Out):
     """Resultado de POST /chapters/{id}/develop."""
     warnings: list[str]
@@ -218,6 +247,8 @@ class ApproveOutcome(BaseModel):
 
 __all__ = [
     "SeriesIn", "SeriesUpdateIn", "SeriesOut",
+    "SeriesHintsIn", "SeriesGenerateIn", "SeriesDefinitionOut",
+    "ApproveDefinitionOutcome",
     "SeasonIn", "SeasonOut",
     "ChapterIn", "ChapterOut", "ChapterStructureOut",
     "BeatOut", "SceneOut", "SceneWithBeatsOut",

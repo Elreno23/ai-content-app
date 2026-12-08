@@ -1004,3 +1004,49 @@ las reglas afectadas (R1.2, R1.3, R6.2/6.3) pasan de [PENDIENTE] a
 aprobados) sigue abierta y fuera de la fase; los detalles de mecanización
 (estados exactos, campos de las tablas versionadas, puertas) se definen en los
 paquetes PL-A1..E1 al implementarlos, no aquí.
+
+
+---
+
+## DEC-046 PL-A1: definición de serie generada por LLM con versionado y aprobación humana [APROBADA — decisión del usuario, implementada]
+
+**Implementación.** `SeriesService.generate_definition(series_id?, brief?,
+hints?)`: el LLM propone una definición completa (contrato
+`series.schema.json` + parser `series_parser.py`, estricto y con unicidad
+case-insensitive de nombres del catálogo) y se registra como nueva versión
+append-only en `series_definitions` (migración 0009) con estado `proposed` y
+la entrada (brief/hints) congelada para trazabilidad; si la serie no existe
+se crea con el título propuesto (micro-decisión aprobada: generación desde
+cero). `approve_definition(definition_id)`: requiere estado `proposed`,
+materializa `main_characters`/`main_locations` como filas reales (existentes
+case-insensitive → update de description/appearance con log; nuevos →
+create) y sincroniza `series.bible` con los campos narrativos planos
+(premise/genre/tone/universe/central_conflict/narrative_direction/endgame —
+el catálogo son filas, no parte de la biblia); demota la versión aprobada
+previa a `superseded`. `num_predict` de esta llamada: 8192 (definición
+completa medida: ~6 min, 6 personajes + 5 ubicaciones). El PATCH manual de
+`series.bible` genera una versión `source='manual'`, `status='approved'`
+directamente (decisión del usuario en PL-A1: el PATCH manual también
+versiona) y demota la activa. Endpoints: `POST /series/generate`,
+`POST /series/{sid}/definitions/generate`,
+`POST /series/{sid}/definitions/{vid}/approve`,
+`GET /series/{sid}/definitions`, `GET /series/{sid}/definitions/{vid}`.
+
+**Motivo.** Primera subfase del plan §8.2-A: el usuario no debe diseñar la
+biblia manualmente; el LLM propone y el backend valida (R5.1: el LLM nunca
+toca la BD — solo versiones propuestas; nada se materializa sin aprobación
+humana, DEC-045).
+
+**Alternativas descartadas.** Materializar catálogo en generate (rompería
+R5.1/OPEN-14); versionado con JSONB+tabla de versiones (descartado en
+DEC-045); bible sincronizada con el payload completo (el contexto del LLM
+mostraría el catálogo dos veces).
+
+**Consecuencias.** 16 tablas; refactor de infraestructura de tests: fixtures
+compartidas movidas a `tests/conftest.py` (la importación de fixtures entre
+módulos de test no es soportada por pytest); los PATCH manuales y las
+definiciones aprobadas comparten el esquema versionado — la versión activa
+es siempre la última `approved` sea cual sea su `source`; la puerta
+desarrollo→planning completa (OPEN-09) queda para PL-B1; aplicar la migración
+0009 a la BD de desarrollo quedó pendiente de autorización
+(`test_alembic_baseline` lo exige).

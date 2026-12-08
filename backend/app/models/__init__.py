@@ -1,5 +1,6 @@
 from app.db.base import Base
 from app.models.series import Series
+from app.models.series_definition import SeriesDefinition
 from app.models.season import Season
 from app.models.chapter import Chapter
 from app.models.scene import Scene

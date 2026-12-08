@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SERIES_DEFINITION_SCHEMA",
+  "description": "Contrato de salida del LLM para la definición narrativa de una serie (PL-A1). Envoltorio obligatorio: {\"series_definition\": {...}}. El backend valida estructura y semántica; nada se persiste sin aprobación humana (DEC-045).",
+  "type": "object",
+  "required": ["series_definition"],
+  "additionalProperties": false,
+  "properties": {
+    "series_definition": { "$ref": "#/$defs/seriesDefinition" }
+  },
+  "$defs": {
+    "seriesDefinition": {
+      "type": "object",
+      "required": [
+        "title", "premise", "universe", "central_conflict",
+        "narrative_direction", "endgame", "main_characters"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": { "type": ["string", "null"], "minLength": 1, "maxLength": 200 },
+        "premise": { "type": "string", "minLength": 20, "maxLength": 2000 },
+        "genre": { "type": ["string", "null"], "minLength": 1, "maxLength": 100 },
+        "tone": { "type": ["string", "null"], "minLength": 1, "maxLength": 200 },
+        "universe": { "type": "string", "minLength": 20, "maxLength": 2000 },
+        "central_conflict": { "type": "string", "minLength": 20, "maxLength": 2000 },
+        "narrative_direction": { "type": "string", "minLength": 20, "maxLength": 2000 },
+        "endgame": { "type": "string", "minLength": 20, "maxLength": 2000 },
+        "main_characters": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": { "$ref": "#/$defs/characterDef" }
+        },
+        "main_locations": {
+          "type": "array",
+          "maxItems": 12,
+          "items": { "$ref": "#/$defs/locationDef" }
+        }
+      }
+    },
+    "characterDef": {
+      "type": "object",
+      "required": ["name", "description", "appearance_prompt"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "minLength": 20, "maxLength": 1000 },
+        "appearance_prompt": { "type": "string", "minLength": 20, "maxLength": 500 }
+      }
+    },
+    "locationDef": {
+      "type": "object",
+      "required": ["name", "description", "visual_prompt"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "minLength": 20, "maxLength": 1000 },
+        "visual_prompt": { "type": "string", "minLength": 20, "maxLength": 500 }
+      }
+    }
+  }
+}
