@@ -23,13 +23,11 @@ R1.2 — [OBJETIVO] El límite de capítulos por temporada es **configurable por
 serie**: valor por defecto 20 cuando `max_chapters_per_season` es null
 (DEC-045; implementación en PL-B1).
 
-R1.3 — Las definiciones de serie y las planificaciones **se versionan en
-tablas independientes append-only** con versión activa (DEC-045). La
-regeneración nunca sobrescribe.
-[EXISTE] definiciones de serie (`series_definitions`, PL-A1/DEC-046: proposed
-→ approved → superseded; PATCH manual de bible = versión manual aprobada).
-[OBJETIVO] planificaciones de temporada + vínculo capítulo↔versión
-(implementación en PL-C1).
+R1.3 — Las definiciones de serie **NO se versionan** (DEC-049): las
+propuestas del LLM viven en el frontend y solo lo aprobado se persiste (la
+serie nace con su definición). Las planificaciones de temporada se versionan
+en tablas independientes append-only (DEC-045) — [OBJETIVO] planificaciones
++ vínculo capítulo↔versión (PL-C1).
 
 R1.4 — Los capítulos **ya desarrollados no se modifican automáticamente** cuando cambia
 una planificación. Un cambio de planificación afecta solo a capítulos en estado
@@ -43,13 +41,13 @@ la nueva planificación, es una acción explícita suya, nunca un efecto colater
 
 ## 1bis. Regla: inmutabilidad de la identidad narrativa (nueva, DEC-048)
 
-R1.5 — Una vez aprobada la definición de una serie, su identidad narrativa
-queda congelada durante toda la vida de la serie: no hay nuevas definiciones,
-ni cambios de biblia, ni PATCH de la definición (guard [EXISTE] en
-`SeriesService`/routers, verificado en suite). La HISTORIA sigue evolucionando
-por el flujo (eventos, personajes, relaciones, ubicaciones, capítulos
-planificados) — lo congelado son las reglas narrativas que dan coherencia, no
-su desarrollo. `name`/`max_chapters_per_season` no son identidad narrativa.
+R1.5 — Una vez creada la serie (vía propuesta aprobada o manualmente con
+bible), su identidad narrativa queda congelada durante toda la vida de la
+serie: la biblia es **write-once** (PATCH con bible → 422, guard [EXISTE]
+verificado en suite). La HISTORIA sigue evolucionando por el flujo (eventos,
+personajes, relaciones, ubicaciones, capítulos planificados) — lo congelado
+son las reglas narrativas que dan coherencia, no su desarrollo.
+`name`/`max_chapters_per_season` no son identidad narrativa.
 
 ## 2. Regla: ciclo de vida del capítulo con finalización separada
 

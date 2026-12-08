@@ -1124,3 +1124,52 @@ versionado conserva valor de trazabilidad/historial. Reglas afectadas: R1.5
 nueva en RULES. No se han tocado (quedan fuera de esta decisión): DELETE de
 serie/temporadas/capítulos (hallazgo del DELETE destructivo sigue abierto) y
 limpieza de PNG huérfanos.
+
+
+---
+
+## DEC-049 Eliminación de SeriesDefinition: propuestas sin estado, solo se persiste lo aprobado [APROBADA — decisión del usuario, implementada; sustituye el versionado de DEC-045 y la persistencia de propuestas de DEC-046/047]
+
+**Decisión.** Las propuestas generadas por el LLM NO se persisten en
+PostgreSQL. Flujo definitivo: (1) brief opcional o idea desde cero; (2) el
+LLM genera la propuesta estructurada; (3) el backend la valida (parser +
+SERIES_DEFINITION_SCHEMA) y la devuelve al frontend, que la retiene para
+revisión; (4) rechazada → descartada sin rastro; (5) aprobada → el frontend
+la envía de vuelta; (6) el backend REVALIDA y, si es conforme, crea la serie
+con su bible y materializa personajes/ubicaciones en UNA transacción
+(rollback total). Solo se persiste lo aprobado; sin propuestas rechazadas ni
+historial.
+
+**Contratos.** `POST /series/generate` (propuesta stateless, SeriesProposalOut)
+y `POST /series/define` (aprobación creadora, SeriesApprovalIn →
+SeriesCreatedOut 201, /define). Los 5 endpoints versionados de PL-A1
+desaparecen. La biblia es **write-once** (DEC-048/R1.5): PATCH con bible → 422
+para toda serie; name/max_chapters_per_season editables. La serie nace
+congelada cuando se crea vía propuesta aprobada (y la creada manualmente
+también tiene biblia write-once).
+
+**Eliminado.** Modelo `SeriesDefinition`, repositorio y clase base
+(`next_version_number`/`active_version`/`supersede_active`), estados
+proposed/approved/superseded, versionado, índice parcial único (DEC-047) y
+constraints asociados; migración compensatoria **0010** (DROP TABLE,
+compensatoria de 0009 que ya estaba aplicada; 0 filas en desarrollo, sin
+pérdida de datos; el archivo 0009 permanece en el historial). Conservados
+porque sirven al flujo nuevo: `series.schema.json`, `series_parser.py`
+(ahora valida DOS veces: generar y aprobar), `OllamaProvider.
+generate_series_definition` y el prompt builder.
+
+**Motivo.** El usuario revisó el diseño PL-A1 y lo simplificó: guardar
+propuestas (y sus versiones/estados) era persistencia de material no
+aprobado; el frontend puede retener la propuesta temporal y el backend solo
+necesita validar. Menos tablas, menos estados, misma garantía de identidad
+congelada desde la creación.
+
+**Alternativas descartadas.** Tabla 1:1 sin versiones (approved_at) — aún
+persistía propuestas y necesitaba el ciclo de reemplazo; marcador
+`identity_frozen` con series manuales mutables — bifurcaba el freeze.
+
+**Consecuencias.** Vuelta a 15 tablas; el brief de las propuestas rechazadas
+no deja trazabilidad en BD (decisión); DEC-047 queda obsoleta (índice
+eliminado con la tabla); la creación manual con bible errónea solo se
+corrige recreando la serie (write-once, decisión explícita); test de rollback
+de la aprobación añadido (fallo inyectado a mitad de transacción → 0 filas).

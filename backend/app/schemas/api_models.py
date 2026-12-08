@@ -15,6 +15,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.parsers.series_parser import SeriesDefinitionStructure
+
 
 class StrictIn(BaseModel):
     """Entrada de petición: rechaza campos no declarados."""
@@ -54,19 +56,28 @@ class SeriesHintsIn(StrictIn):
 
 
 class SeriesGenerateIn(StrictIn):
-    """Entrada de generación de definición: brief opcional (DEC-045)."""
+    """Entrada de generación de propuesta: brief opcional (DEC-045/049)."""
     brief: str | None = None
     hints: SeriesHintsIn | None = None
 
 
-class SeriesDefinitionOut(Out):
-    id: int
-    series_id: int
-    version_number: int
-    status: str
-    source: str
-    payload: dict
-    brief: dict | None
+class SeriesApprovalIn(StrictIn):
+    """Aprobación de una propuesta (DEC-049): la propuesta viaja desde el
+    frontend y se revalida con series_parser antes de persistir nada."""
+    definition: SeriesDefinitionStructure
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    max_chapters_per_season: int | None = Field(default=None, ge=1)
+
+
+class SeriesProposalOut(SeriesDefinitionStructure):
+    """Propuesta del LLM SIN estado: el frontend la retiene para revisión."""
+
+
+class SeriesCreatedOut(BaseModel):
+    """Resultado de POST /series/define: serie creada congelada + catálogo."""
+    series: SeriesOut
+    characters: list["CharacterOut"]
+    locations: list["LocationOut"]
 
 
 # --- Seasons ---
@@ -216,13 +227,6 @@ class GenerationOut(Out):
 
 # --- Resultados de flujo ---
 
-class ApproveDefinitionOutcome(BaseModel):
-    """Resultado de POST /series/{sid}/definitions/{vid}/approve (PL-A1)."""
-    model_config = ConfigDict(from_attributes=True)
-    series: SeriesOut
-    definition: SeriesDefinitionOut
-    characters: list[CharacterOut]
-
 class DevelopResultOut(Out):
     """Resultado de POST /chapters/{id}/develop."""
     warnings: list[str]
@@ -247,8 +251,8 @@ class ApproveOutcome(BaseModel):
 
 __all__ = [
     "SeriesIn", "SeriesUpdateIn", "SeriesOut",
-    "SeriesHintsIn", "SeriesGenerateIn", "SeriesDefinitionOut",
-    "ApproveDefinitionOutcome",
+    "SeriesHintsIn", "SeriesGenerateIn", "SeriesApprovalIn",
+    "SeriesProposalOut", "SeriesCreatedOut",
     "SeasonIn", "SeasonOut",
     "ChapterIn", "ChapterOut", "ChapterStructureOut",
     "BeatOut", "SceneOut", "SceneWithBeatsOut",

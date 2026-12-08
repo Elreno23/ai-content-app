@@ -1,26 +1,23 @@
-"""SeriesService (PL-A1): definición de serie generada por LLM.
+"""SeriesService (PL-A1, rediseño DEC-049): definición de serie SIN persistir
+propuestas.
 
-Decisión DEC-045 aplicada: entrada opcional (brief) y generación desde cero;
-el LLM solo PROPONE (versión 'proposed', sin tocar characters ni bible); la
-aprobación humana materializa personajes/ubicaciones y sincroniza la biblia;
-el PATCH manual de bible genera una versión 'manual' aprobada directamente.
-El servicio es el límite de transacción (repositorios: flush sin commit).
+Flujo aprobado: el LLM propone (stateless, el frontend retiene la propuesta),
+el usuario revisa y solo lo aprobado se persiste. `generate_proposal` no toca
+PostgreSQL; `approve_proposal` revalida la propuesta y crea la serie con su
+biblia y catálogo en UNA transacción (rollback total). La serie nace con la
+identidad narrativa congelada (DEC-048/R1.5): la biblia es write-once.
 """
 
 import logging
 
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NarrativeStateError, NotFoundError
-from app.core.logging import log_event, log_op, tx_commit, tx_rollback, validation_rejected
+from app.core.logging import log_op, tx_commit, tx_rollback
 from app.models.character import Character
 from app.models.location import Location
 from app.models.series import Series
-from app.models.series_definition import SeriesDefinition
 from app.repositories.character_repository import CharacterRepository
 from app.repositories.location_repository import LocationRepository
-from app.repositories.series_definition_repository import SeriesDefinitionRepository
 from app.repositories.series_repository import SeriesRepository
 from app.schemas.parsers.series_parser import SeriesDefinitionStructure
 from app.services.ai.base_ai import BaseAIProvider
@@ -35,201 +32,95 @@ class SeriesService:
         self.db = db
         self.provider = llm_provider
         self.series_repo = SeriesRepository(db)
-        self.definition_repo = SeriesDefinitionRepository(db)
         self.character_repo = CharacterRepository(db)
         self.location_repo = LocationRepository(db)
 
-    async def _assert_identity_not_frozen(self, series_id: int) -> None:
-        """Identidad narrativa congelada (DEC-048): con una definición
-        aprobada activa, la serie no admite nuevas definiciones ni cambios.
+    async def generate_proposal(
+        self, brief: str | None, hints: dict | None
+    ) -> SeriesDefinitionStructure:
+        """Genera una propuesta narrativa SIN persistir nada (DEC-049).
 
-        La historia evoluciona por el flujo (eventos, capítulos, catálogo),
-        no reescribiendo las reglas narrativas aprobadas.
+        El frontend retiene la propuesta para revisión; si el usuario la
+        aprueba, la envía de vuelta a approve_proposal. Rechazada: se
+        descarta sin dejar rastro en la BD.
         """
-        if await self.definition_repo.active_version(series_id) is not None:
-            raise NarrativeStateError(
-                "La identidad narrativa de la serie está congelada: su "
-                "definición ya está aprobada (DEC-048) y no admite nuevas "
-                "versiones ni modificaciones."
-            )
-
-    async def generate_definition(
-        self,
-        series_id: int | None,
-        brief: str | None,
-        hints: dict | None,
-    ) -> tuple[Series, SeriesDefinition]:
-        """Genera una NUEVA versión propuesta de la definición de la serie.
-
-        series_id=None crea la serie (nombre = título propuesto o fallback).
-        Nunca muta characters ni bible: solo crea la versión 'proposed'.
-        Bloqueada si la serie ya tiene definición aprobada (DEC-048).
-        """
-        with log_op(
-            "series.generate_definition", series_id=series_id, level=logging.INFO
-        ) as op:
-            series: Series | None = None
-            if series_id is not None:
-                series = await self.series_repo.get(series_id)
-                if series is None:
-                    raise NotFoundError(f"La serie {series_id} no existe.")
-                await self._assert_identity_not_frozen(series.id)
+        with log_op("series.generate_proposal", level=logging.INFO) as op:
             prompt = self._build_definition_prompt(brief, hints)
-            definition = await self.provider.generate_series_definition(prompt)
-            try:
-                if series is None:
-                    series = await self.series_repo.create(
-                        definition.title or NO_TITLE_FALLBACK
-                    )
-                    series_id = series.id
-                version_number = await self.definition_repo.next_version_number(
-                    series_id
-                )
-                stored_brief = {"brief": brief, "hints": hints}
-                row = await self.definition_repo.create(
-                    series_id,
-                    version_number,
-                    definition.model_dump(mode="json"),
-                    status="proposed",
-                    source="llm",
-                    brief=stored_brief,
-                )
-                await self.db.commit()
-                tx_commit("series_definition", row.id, "series.generate_definition")
-            except Exception as e:
-                await self.db.rollback()
-                tx_rollback(
-                    "series_definition", series_id or 0,
-                    "series.generate_definition", error=type(e).__name__,
-                )
-                raise
-            op.add(series_id=series_id, version=version_number, status=row.status)
-            return series, row
+            proposal = await self.provider.generate_series_definition(prompt)
+            op.add(title=proposal.title, characters=len(proposal.main_characters))
+            return proposal
 
-    async def approve_definition(
-        self, definition_id: int
-    ) -> tuple[Series, SeriesDefinition, list[Character]]:
-        """Aprueba una versión propuesta: materializa el catálogo y la biblia.
+    async def approve_proposal(
+        self,
+        definition: SeriesDefinitionStructure,
+        name: str | None = None,
+        max_chapters_per_season: int | None = None,
+    ) -> tuple[Series, list[Character], list[Location]]:
+        """Aprueba una propuesta: crea la serie congelando su identidad.
 
-        Personajes/ubicaciones existentes (case-insensitive) se actualizan
-        (description/appearance) con warning; los nuevos se crean. La versión
-        aprobada anterior queda 'superseded'; series.bible recibe los campos
-        narrativos planos (los catálogos ya son filas).
+        Revalidación: la propuesta llega re-parseada como
+        SeriesDefinitionStructure (el router la valida con el parser antes
+        de llamar aquí). Una transacción: Series + bible + catálogo;
+        rollback total ante cualquier fallo. La serie nace congelada
+        (DEC-048/R1.5): biblia write-once.
         """
-        with log_op(
-            "series.approve_definition", definition_id=definition_id, level=logging.INFO
-        ) as op:
-            row = await self.definition_repo.get(definition_id)
-            if row is None:
-                raise NotFoundError(f"La definición {definition_id} no existe.")
-            if row.status != "proposed":
-                raise NarrativeStateError(
-                    f"Solo se puede aprobar una definición en estado 'proposed' "
-                    f"(estado actual: '{row.status}')."
-                )
-            payload = row.payload
-            series = await self.series_repo.get(row.series_id)
-            if series is None:
-                raise NotFoundError(f"La serie {row.series_id} no existe.")
-            # el primer approval activa la identidad; a partir de ahí, la
-            # serie queda congelada y ninguna versión puede reemplazarla
-            await self._assert_identity_not_frozen(series.id)
+        with log_op("series.approve_proposal", level=logging.INFO) as op:
             try:
+                series = await self.series_repo.create(
+                    name or definition.title or NO_TITLE_FALLBACK,
+                    bible={
+                        "premise": definition.premise,
+                        "genre": definition.genre,
+                        "tone": definition.tone,
+                        "universe": definition.universe,
+                        "central_conflict": definition.central_conflict,
+                        "narrative_direction": definition.narrative_direction,
+                        "endgame": definition.endgame,
+                    },
+                    max_chapters_per_season=max_chapters_per_season,
+                )
                 characters = await self._materialize_catalog(
-                    series.id, payload.get("main_characters", []), "character"
+                    series.id, definition.main_characters, "character"
                 )
-                await self._materialize_catalog(
-                    series.id, payload.get("main_locations", []), "location"
+                locations = await self._materialize_catalog(
+                    series.id, definition.main_locations, "location"
                 )
-                series.bible = {
-                    "premise": payload.get("premise"),
-                    "genre": payload.get("genre"),
-                    "tone": payload.get("tone"),
-                    "universe": payload.get("universe"),
-                    "central_conflict": payload.get("central_conflict"),
-                    "narrative_direction": payload.get("narrative_direction"),
-                    "endgame": payload.get("endgame"),
-                }
-                await self.definition_repo.supersede_active(series.id)
-                row.status = "approved"
                 await self.db.commit()
-                tx_commit("series_definition", row.id, "series.approve_definition")
-            except IntegrityError as e:
-                # rollback expira la fila fallida: NO acceder a row.* después;
-                # usar el parámetro del método (lección MissingGreenlet).
-                await self.db.rollback()
-                tx_rollback(
-                    "series_definition", definition_id,
-                    "series.approve_definition", error=type(e).__name__,
-                )
-                raise NarrativeStateError(
-                    "No se pudo aprobar la definición: la serie ya tiene una "
-                    "versión aprobada activa (integridad de PostgreSQL). "
-                    "Vuelve a intentarlo."
-                ) from e
+                tx_commit("series", series.id, "series.approve_proposal")
             except Exception as e:
                 await self.db.rollback()
                 tx_rollback(
-                    "series_definition", definition_id,
-                    "series.approve_definition", error=type(e).__name__,
+                    "series", 0, "series.approve_proposal", error=type(e).__name__
                 )
                 raise
-            op.add(series_id=series.id, version=row.version_number)
-            return series, row, characters
-
-    async def list_definitions(self, series_id: int) -> list[SeriesDefinition]:
-        if await self.series_repo.get(series_id) is None:
-            raise NotFoundError(f"La serie {series_id} no existe.")
-        return await self.definition_repo.list_by_series(series_id)
-
-    async def get_definition(self, definition_id: int) -> SeriesDefinition:
-        row = await self.definition_repo.get(definition_id)
-        if row is None:
-            raise NotFoundError(f"La definición {definition_id} no existe.")
-        return row
+            op.add(series_id=series.id,
+                   characters=len(characters), locations=len(locations))
+            return series, characters, locations
 
     async def _materialize_catalog(
-        self, series_id: int, items: list[dict], kind: str
+        self, series_id: int, items: list, kind: str
     ) -> list[Character | Location]:
-        """Sincroniza el catálogo de la definición con filas reales.
-
-        Existente (case-insensitive) -> se actualizan description/appearance.
-        Nuevo -> se crea. Parser garantiza nombres únicos dentro de la lista.
-        """
+        """Crea el catálogo de la definición aprobada (filas reales)."""
         assert kind in ("character", "location")
         repo = self.character_repo if kind == "character" else self.location_repo
         out: list[Character | Location] = []
         for item in items:
-            existing = await repo.find_by_name(series_id, item["name"])
-            if existing is not None:
-                if item.get("description"):
-                    existing.description = item["description"]
-                if kind == "character" and item.get("appearance_prompt"):
-                    existing.appearance_prompt = item["appearance_prompt"]
-                if kind == "location" and item.get("visual_prompt"):
-                    existing.visual_prompt = item["visual_prompt"]
-                log_event(
-                    "definition.catalog.updated", level=logging.INFO,
-                    kind=kind, series_id=series_id, catalog_name=item["name"],
+            if kind == "character":
+                obj: Character | Location = Character(
+                    series_id=series_id,
+                    name=item.name,
+                    description=item.description,
+                    appearance_prompt=item.appearance_prompt,
                 )
-                out.append(existing)
             else:
-                if kind == "character":
-                    obj: Character | Location = Character(
-                        series_id=series_id,
-                        name=item["name"],
-                        description=item["description"],
-                        appearance_prompt=item["appearance_prompt"],
-                    )
-                else:
-                    obj = Location(
-                        series_id=series_id,
-                        name=item["name"],
-                        description=item["description"],
-                        visual_prompt=item["visual_prompt"],
-                    )
-                self.db.add(obj)
-                out.append(obj)
+                obj = Location(
+                    series_id=series_id,
+                    name=item.name,
+                    description=item.description,
+                    visual_prompt=item.visual_prompt,
+                )
+            self.db.add(obj)
+            out.append(obj)
         await self.db.flush()
         return out
 

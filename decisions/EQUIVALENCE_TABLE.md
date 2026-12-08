@@ -142,3 +142,15 @@ internos/LLM/ComfyUI según handlers previos.
 | SeriesService.list_definitions | `GET /series/{sid}/definitions` |
 | SeriesService.get_definition | `GET /series/{sid}/definitions/{vid}` |
 | PATCH manual de bible | `PATCH /series/{id}` (bible != null → versión manual) |
+
+## Definición de serie (PL-A1 rediseñado, DEC-049 — sustituye el bloque PL-A1 anterior)
+
+| Operación | Endpoint |
+|---|---|
+| SeriesService.generate_proposal (stateless, sin BD) | `POST /series/generate` |
+| SeriesService.approve_proposal (crea serie+bible+catálogo, 1 tx) | `POST /series/define` (201) |
+| Biblia write-once | `PATCH /series/{id}` con bible → 422 |
+
+Los 5 endpoints versionados de PL-A1 original desaparecen (`/definitions`,
+`/definitions/{vid}/approve`, etc.). DEC-047 (índice parcial) queda obsoleta
+con la migración 0010 (DROP TABLE series_definitions).
