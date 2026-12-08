@@ -44,9 +44,15 @@ def upgrade() -> None:
     )
     op.create_index('ix_series_definitions_series_id', 'series_definitions', ['series_id'])
     op.create_index('ix_series_definitions_status', 'series_definitions', ['status'])
+    # Invariante: como máximo UNA versión aprobada activa por serie (DEC-047).
+    op.create_index(
+        'uq_series_definitions_active', 'series_definitions', ['series_id'],
+        unique=True, postgresql_where=sa.text("status = 'approved'"),
+    )
 
 
 def downgrade() -> None:
+    op.drop_index('uq_series_definitions_active', table_name='series_definitions')
     op.drop_index('ix_series_definitions_status', table_name='series_definitions')
     op.drop_index('ix_series_definitions_series_id', table_name='series_definitions')
     op.drop_table('series_definitions')

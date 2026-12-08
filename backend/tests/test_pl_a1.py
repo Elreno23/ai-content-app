@@ -5,8 +5,11 @@ materializa catálogo + sincroniza biblia -> regenerar v2 -> aprobar ->
 v1 superseded. El PATCH manual de bible crea versión 'manual' aprobada.
 """
 
+import pytest
+
 import app.dependencies as deps
 from app.main import app
+from app.repositories.series_definition_repository import SeriesDefinitionRepository
 from app.schemas.parsers.series_parser import SeriesDefinitionOutput
 
 V1 = {
@@ -157,3 +160,76 @@ def test_manual_bible_patch_creates_version(client):
     assert {d["version_number"]: d["status"] for d in history} == {
         1: "superseded", 2: "approved",
     }
+
+
+def test_partial_unique_index_blocks_double_active(client):
+    """El índice uq_series_definitions_active hace imposible el estado
+    corrupto 'dos approved' (ISSUE 1/ISSUE 2 de la revisión)."""
+    import asyncio
+
+    from sqlalchemy.exc import IntegrityError
+
+    tc, _, _ = client
+    sid = tc.post("/series", json={"name": "Integridad"}).json()["id"]
+
+    # obtengo la sesión real del override para tocar el repo directamente
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from sqlalchemy.pool import NullPool
+    from app.db.base import Base
+    from tests.conftest import TEST_DB_URL
+
+    engine = create_async_engine(TEST_DB_URL, poolclass=NullPool)
+
+    async def setup_schema():
+        async with engine.begin() as c:
+            await c.run_sync(Base.metadata.create_all)
+
+    asyncio.run(setup_schema())
+
+    async def body():
+        sm = async_sessionmaker(engine, expire_on_commit=False)
+        async with sm() as s:
+            repo = SeriesDefinitionRepository(s)
+            await repo.create(sid, 1, {"v": 1}, status="approved", source="manual")
+            await s.commit()
+        # segunda approved para la misma serie -> el índice lo impide
+        async with sm() as s:
+            repo = SeriesDefinitionRepository(s)
+            with pytest.raises(IntegrityError):
+                await repo.create(sid, 2, {"v": 2}, status="approved", source="llm")
+                await s.rollback()
+
+    asyncio.run(body())
+    asyncio.run(engine.dispose())
+
+    # el estado del sistema sigue válido: exactamente una approved
+    history = tc.get(f"/series/{sid}/definitions").json()
+    approved = [d for d in history if d["status"] == "approved"]
+    assert len(approved) == 1
+
+
+def test_approve_conflict_returns_controlled_error(client, monkeypatch):
+    """Si el índice viola la aprobación (carrera), la respuesta es 422
+    controlada con rollback — nunca 500 ni corrupción."""
+    tc, _, _ = client
+    _definition_provider()
+    sid = tc.post("/series/generate", json={}).json()["series_id"]
+
+    # simulo la carrera: supersede_active no demota nada (no-op async)
+    async def _noop_supersede(self, series_id):
+        return None
+    monkeypatch.setattr(SeriesDefinitionRepository, "supersede_active", _noop_supersede)
+
+    d1 = tc.get(f"/series/{sid}/definitions").json()[0]
+    r = tc.post(f"/series/{sid}/definitions/{d1['id']}/approve")
+    assert r.status_code == 200
+
+    # segunda "aprobación" que choca con la activa (carrera simulada):
+    # genero otra versión y la apruebo con el supersede simulado
+    d2 = tc.post(f"/series/{sid}/definitions/generate", json={}).json()
+    r = tc.post(f"/series/{sid}/definitions/{d2['id']}/approve")
+    assert r.status_code == 422, r.text
+    assert "versión aprobada activa" in r.json()["detail"]
+
+    # el sistema queda íntegro: la sesión tras rollback sigue utilizable
+    assert tc.get(f"/series/{sid}").status_code == 200

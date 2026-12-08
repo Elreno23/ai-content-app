@@ -9,6 +9,7 @@ El servicio es el límite de transacción (repositorios: flush sin commit).
 
 import logging
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NarrativeStateError, NotFoundError
@@ -134,10 +135,23 @@ class SeriesService:
                 row.status = "approved"
                 await self.db.commit()
                 tx_commit("series_definition", row.id, "series.approve_definition")
+            except IntegrityError as e:
+                # rollback expira la fila fallida: NO acceder a row.* después;
+                # usar el parámetro del método (lección MissingGreenlet).
+                await self.db.rollback()
+                tx_rollback(
+                    "series_definition", definition_id,
+                    "series.approve_definition", error=type(e).__name__,
+                )
+                raise NarrativeStateError(
+                    "No se pudo aprobar la definición: la serie ya tiene una "
+                    "versión aprobada activa (integridad de PostgreSQL). "
+                    "Vuelve a intentarlo."
+                ) from e
             except Exception as e:
                 await self.db.rollback()
                 tx_rollback(
-                    "series_definition", row.id,
+                    "series_definition", definition_id,
                     "series.approve_definition", error=type(e).__name__,
                 )
                 raise
@@ -177,7 +191,7 @@ class SeriesService:
                     existing.visual_prompt = item["visual_prompt"]
                 log_event(
                     "definition.catalog.updated", level=logging.INFO,
-                    kind=kind, series_id=series_id, name=item["name"],
+                    kind=kind, series_id=series_id, catalog_name=item["name"],
                 )
                 out.append(existing)
             else:

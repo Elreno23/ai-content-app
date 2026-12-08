@@ -1050,3 +1050,43 @@ es siempre la última `approved` sea cual sea su `source`; la puerta
 desarrollo→planning completa (OPEN-09) queda para PL-B1; aplicar la migración
 0009 a la BD de desarrollo quedó pendiente de autorización
 (`test_alembic_baseline` lo exige).
+
+
+---
+
+## DEC-047 Protección de integridad de la versión activa de definición [APROBADA — decisión del usuario, implementada; originada en su revisión del repositorio]
+
+**Hallazgos verificados (confirmados empíricamente).** (1) `active_version()`
+sin ORDER BY devolvía una approved arbitraria si el invariante se rompía;
+(2) `supersede_active()` demotaba una sola versión, perpetuando el estado
+corrupto; (3) la corrupción era posible por doble aprobación concurrente
+(ambas transacciones hacen supersede antes de aprobar) — el invariante era
+solo convención de código, sin garantía de BD.
+
+**Decisiones del usuario.** `active_version()` y la semántica de
+`supersede_active()` (demota la aprobada anterior ANTES de aprobar la nueva)
+se mantienen tal cual; sin mecanismos adicionales de concurrencia/bloqueos/
+recuperación; IntegrityError → rollback + error controlado. La garantía se
+traslada a PostgreSQL con un **índice único parcial** `uq_series_definitions_active`
+sobre `(series_id) WHERE status = 'approved'` (enmienda de la migración 0009,
+no aplicada aún en ninguna BD persistente).
+
+**Errores encontrados durante la corrección (depuración con script temporal
+en el proyecto, borrado al terminar).**
+1. **`log_event` con campo `name`**: `name` es atributo reservado de
+   LogRecord → KeyError al crear el record. Bajo pytest estaba enmascarado
+   (el logger INFO no está habilitado → el record ni se crea); en producción
+   rompía el approve de una versión con catálogo ya existente. Corregido:
+   `catalog_name` (misma convención que DEC-041 con `proposed_name`).
+2. **Acceso a `row.*` tras rollback**: el rollback expira la fila fallida
+   (su estado pendiente se descarta con la transacción) → `row.id` en
+   `tx_rollback` disparaba carga lazy síncrona → MissingGreenlet que
+   sustituía al IntegrityError controlado. Corregido: usar el parámetro del
+   método (`definition_id`), nunca atributos de la fila tras rollback.
+
+**Consecuencias.** El doble-approve concurrente ahora falla con IntegrityError
+→ rollback → NarrativeStateError (422) controlada, y la BD nunca queda con dos
+activas; los métodos del repositorio documentan que ASUMEN el invariante que
+el índice garantiza; lección de depuración incorporada: pytest enmascara
+fallos de logging por nivel, y los ids para el log de rollback deben
+capturarse como parámetros, no de la fila fallida.

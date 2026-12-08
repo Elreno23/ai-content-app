@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from sqlalchemy import (
-    CheckConstraint, DateTime, ForeignKey, Integer, String, UniqueConstraint, func
+    CheckConstraint, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint, func, text
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -35,6 +35,15 @@ class SeriesDefinition(Base):
         CheckConstraint("version_number >= 1", name="ck_series_definitions_version"),
         UniqueConstraint(
             "series_id", "version_number", name="uq_series_definitions_series_version"
+        ),
+        # Invariante a nivel de BD (DEC-047): como máximo UNA versión
+        # aprobada activa por serie. Los métodos del repositorio asumen el
+        # invariante; el índice lo hace in violable.
+        Index(
+            "uq_series_definitions_active",
+            "series_id",
+            unique=True,
+            postgresql_where=text("status = 'approved'"),
         ),
     )
 

@@ -6,6 +6,7 @@ aprobación de definiciones pasan por SeriesService (límite del servicio).
 """
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError
@@ -160,15 +161,28 @@ async def update_series(
     if body.bible is not None:
         # PATCH manual de la biblia = nueva versión de definición aprobada
         # directamente por el usuario (DEC-045; decisión del usuario en PL-A1).
-        version = await definition_repo.next_version_number(series_id)
-        await definition_repo.supersede_active(series_id)
-        await definition_repo.create(
-            series_id,
-            version,
-            body.bible,
-            status="approved",
-            source="manual",
-        )
+        try:
+            version = await definition_repo.next_version_number(series_id)
+            await definition_repo.supersede_active(series_id)
+            await definition_repo.create(
+                series_id,
+                version,
+                body.bible,
+                status="approved",
+                source="manual",
+            )
+            await db.commit()
+        except IntegrityError as e:
+            await db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "No se pudo actualizar la biblia: la serie ya tiene una "
+                    "versión aprobada activa (integridad de PostgreSQL). "
+                    "Vuelve a intentarlo."
+                ),
+            ) from e
+        return series
     await db.commit()
     return series
 
