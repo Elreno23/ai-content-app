@@ -29,7 +29,8 @@ async def create_season(
     db: AsyncSession = Depends(get_db),
 ) -> SeasonOut:
     series_repo, season_repo = repos
-    if await series_repo.get(series_id) is None:
+    serie = await series_repo.get(series_id)
+    if serie is None:
         raise NotFoundError(f"La serie {series_id} no existe.")
     number = body.number or await season_repo.next_number(series_id)
     season = await season_repo.create(series_id, number, body.title)
@@ -43,7 +44,8 @@ async def list_seasons(
     repos: tuple[SeriesRepository, SeasonRepository] = Depends(_repos),
 ) -> list[SeasonOut]:
     series_repo, season_repo = repos
-    if await series_repo.get(series_id) is None:
+    series = await series_repo.get(series_id)
+    if series is None:
         raise NotFoundError(f"La serie {series_id} no existe.")
     return await season_repo.list_by_series(series_id)
 

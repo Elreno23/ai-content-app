@@ -218,6 +218,19 @@ def test_season_and_chapter_crud_auto_number(client):
     assert r.status_code == 404
 
 
+def test_chapter_delete(client):
+    tc, _, _ = client
+    sid = tc.post("/series", json={"name": "S"}).json()["id"]
+    seid = tc.post(f"/series/{sid}/seasons", json={}).json()["id"]
+    cid = tc.post(f"/seasons/{seid}/chapters", json={}).json()["id"]
+
+    r = tc.delete(f"/chapters/{cid}")
+    assert r.status_code == 204
+    assert r.content == b""  # 204 no lleva cuerpo
+    assert tc.get(f"/chapters/{cid}").status_code == 404
+    assert tc.delete(f"/chapters/{cid}").status_code == 404
+
+
 def test_catalog_characters_locations(client):
     tc, _, _ = client
     sid = tc.post("/series", json={"name": "S"}).json()["id"]

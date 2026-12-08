@@ -47,7 +47,8 @@ async def create_chapter(
     db: AsyncSession = Depends(get_db),
 ) -> ChapterOut:
     season_repo, chapter_repo = repos
-    if await season_repo.get(season_id) is None:
+    season = await season_repo.get(season_id)
+    if season is None:
         raise NotFoundError(f"La temporada {season_id} no existe.")
     number = body.number or await chapter_repo.next_number(season_id)
     chapter = await chapter_repo.create(season_id, number, body.title, body.logline)
@@ -61,7 +62,8 @@ async def list_chapters(
     repos: tuple[SeasonRepository, ChapterRepository] = Depends(_repos),
 ) -> list[ChapterOut]:
     season_repo, chapter_repo = repos
-    if await season_repo.get(season_id) is None:
+    season = await season_repo.get(season_id)
+    if season is None:
         raise NotFoundError(f"La temporada {season_id} no existe.")
     return await chapter_repo.list_by_season(season_id)
 
@@ -79,8 +81,8 @@ async def get_chapter(chapter_id: int, db: AsyncSession = Depends(get_db)) -> Ch
 
 @chapters_router.delete("/{chapter_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_chapter(chapter_id: int, db: AsyncSession = Depends(get_db)) -> None:
-    repo = ChapterRepository(db)
-    if not await repo.delete(chapter_id):
+    chapter = await ChapterRepository(db).delete(chapter_id)
+    if not chapter:
         raise NotFoundError(f"El capítulo {chapter_id} no existe.")
     await db.commit()
 
@@ -129,7 +131,8 @@ async def get_chapter_structure(
 
 @chapters_router.get("/{chapter_id}/events", response_model=list[EventOut])
 async def list_events(chapter_id: int, db: AsyncSession = Depends(get_db)) -> list[EventOut]:
-    if await ChapterRepository(db).get(chapter_id) is None:
+    chapter = await ChapterRepository(db).get(chapter_id)
+    if chapter is None:
         raise NotFoundError(f"El capítulo {chapter_id} no existe.")
     return await EventRepository(db).list_by_chapter(chapter_id)
 

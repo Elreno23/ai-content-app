@@ -25,10 +25,11 @@ async def get_scene(scene_id: int, db: AsyncSession = Depends(get_db)) -> SceneO
 async def list_scene_beats(
     scene_id: int, db: AsyncSession = Depends(get_db)
 ) -> list[BeatOut]:
-    if await SceneRepository(db).get(scene_id) is None:
+    scene = await SceneRepository(db).get(scene_id)
+    if scene is None:
         raise NotFoundError(f"La escena {scene_id} no existe.")
-    return await BeatRepository(db).list_by_scene(scene_id)
-
+    scenes_beats = await BeatRepository(db).list_by_scene(scene_id)
+    return scenes_beats
 
 @scenes_router.get("/{scene_id}/full", response_model=SceneWithBeatsOut)
 async def get_scene_full(scene_id: int, db: AsyncSession = Depends(get_db)):
