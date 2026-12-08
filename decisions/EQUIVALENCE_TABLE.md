@@ -154,3 +154,15 @@ internos/LLM/ComfyUI según handlers previos.
 Los 5 endpoints versionados de PL-A1 original desaparecen (`/definitions`,
 `/definitions/{vid}/approve`, etc.). DEC-047 (índice parcial) queda obsoleta
 con la migración 0010 (DROP TABLE series_definitions).
+
+## Fases PL (DEC-050)
+
+| Antiguo | Nuevo |
+|---|---|
+| PL-C1 (versionado de planificaciones, fase independiente) | **Integrado en PL-B1** (gestión de planes aprobados + adaptación del futuro; sin versionado de propuestas) |
+| Secuencia PL A→B→C→D→E→F | A→B→D→E→F |
+
+Con DEC-049/050 las definiciones de serie y las planificaciones de temporada
+no versionan propuestas: propuesta stateless en el frontend, persistencia
+solo de lo aprobado. Trazabilidad plan→capítulo: OPEN-15 (pendiente, se
+decide en PL-B1).

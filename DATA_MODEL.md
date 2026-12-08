@@ -10,9 +10,12 @@
 
 - El LLM nunca lee ni escribe la base de datos: el contexto lo construye
   `ContextBuilder` y toda mutación pasa por servicios y repositorios.
-- **Las propuestas del LLM no se persisten** (DEC-049): el frontend retiene
-  la propuesta y solo lo aprobado entra en la BD (creación de serie +
-  biblia + catálogo, una transacción).
+- **Las propuestas del LLM no se persisten** (DEC-049/050): ni las de series
+  ni las de planificaciones de temporada — el frontend las retiene y solo lo
+  aprobado entra en la BD (creación de serie + biblia + catálogo, o plan de
+  temporada con sus capítulos `planned`, en una transacción). El
+  almacenamiento de los planes aprobados y la trazabilidad plan→capítulo se
+  definen en PL-B1 (trazabilidad: OPEN-15).
 - Los repositorios hacen `flush` sin commit; el commit es del servicio
   (una sesión = una transacción de negocio, rollback total ante fallo).
 - La validación backend (`propose_validate`) es la única puerta de entrada al

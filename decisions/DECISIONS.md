@@ -1173,3 +1173,51 @@ no deja trazabilidad en BD (decisión); DEC-047 queda obsoleta (índice
 eliminado con la tabla); la creación manual con bible errónea solo se
 corrige recreando la serie (write-once, decisión explícita); test de rollback
 de la aprobación añadido (fallo inyectado a mitad de transacción → 0 filas).
+
+
+---
+
+## DEC-050 Planificaciones sin estado y regeneración adaptada; PL-C1 absorbida por PL-B1 [APROBADA — decisión del usuario; actualización documental, sin implementación]
+
+**Decisiones aprobadas.**
+1. **Propuestas de temporada con el mismo principio que las series
+   (DEC-049)**: el LLM genera la propuesta de planificación; el usuario la
+   revisa; rechazada → descartada sin rastro; aprobada → se persiste el plan.
+   Sin propuestas pendientes/rechazadas persistidas ni historial.
+2. **Regeneración de una planificación aprobada**: (a) el LLM recibe como
+   contexto el contenido ya desarrollado y aprobado; (b) la nueva propuesta
+   se adapta a ese contenido y respeta la continuidad narrativa; (c) los
+   capítulos y contenidos ya aprobados permanecen intactos; (d) la nueva
+   propuesta puede reorganizar o sustituir SOLO la planificación futura no
+   desarrollada; (e) requiere aprobación humana antes de sustituir la
+   vigente; (f) nunca modifica automáticamente contenido aprobado.
+   Principio rector: la continuidad narrativa y el contenido aprobado tienen
+   prioridad sobre la nueva planificación.
+3. **PL-C1 deja de ser fase independiente**: la gestión de una nueva
+   planificación aprobada y la adaptación de la planificación futura forman
+   parte de PL-B1. No se implementa un sistema de versionado para conservar
+   propuestas rechazadas o sustituidas. Secuencia PL: A→B→D→E→F.
+
+**Trazabilidad plan→capítulo — no decidida (OPEN-15).** Análisis presentado
+al usuario, sin decisión: (a) no añadir nada — `chapter.logline` congela el
+encargo planificado en el momento de crear el capítulo y R1.4 impide que la
+regeneración lo toque (traza implícita, débil: no identifica el plan de
+origen); (b) referencia mínima `planning_id` FK nullable a la planificación
+aprobada que lo originó (una columna, sin tablas de versiones — requiere que
+el almacenamiento de planes permita saber cuál fue el plan vigente en cada
+momento); (c) snapshot JSONB del plan en cada capítulo (pesado, descartado
+como primera opción). La decisión se tomará en PL-B1 al definir el
+almacenamiento de planes.
+
+**Simplificaciones registradas.** DEC-045 punto 5 (versionado en tablas
+independientes para definiciones y planificaciones): la parte de definiciones
+ya quedó sin efecto con DEC-049; la de planificaciones queda sustituida por
+el almacenamiento mínimo que PL-B1 proponga (sin versionado de propuestas).
+OPEN-11 queda absorbida por OPEN-15 para el aspecto de planificaciones.
+R1.3/R1.4 actualizadas en RULES; nueva R1.6 (regeneración adaptada).
+
+**Consecuencias.** PL-B1 es ahora el paquete más grande del plan (almacena:
+generación stateless, aprobación persistente, creación de capítulos planned,
+regeneración con contexto aprobado, protección de lo aprobado y la
+decisión OPEN-15 sobre trazabilidad); ningún cambio de código, modelos,
+esquemas ni migraciones en esta decisión (solo documental).

@@ -126,7 +126,7 @@ Ollama + render en ComfyUI): ver `history/M4_production_plan.md`.
 | Config externalizada (pydantic-settings) + composition root (Depends) | [EXISTE] |
 | Endpoints HTTP de negocio (CRUD + flujo narrativo + flujo visual) | [EXISTE] |
 | Definición de serie por LLM: propuesta stateless + aprobación creadora (PL-A1 rediseñado, DEC-049) | [EXISTE] |
-| **Fase prioritaria: planificación narrativa automatizada (resto de A-F)** | **[APROBADO-PENDIENTE] — ver §8.2** |
+| **Fase prioritaria: planificación narrativa automatizada (B, D, E, F — ver §8.2)** | **[APROBADO-PENDIENTE]** |
 | Worker ComfyUI + polling automático (secuenciado tras §8.2; el poll sigue siendo llamada explícita) | [APROBADO-PENDIENTE] |
 | Consistencia visual de personajes (referencias de imagen/LoRA) | [PROPUESTA] — OPEN-04 |
 | Pipeline de vídeo | [PROPUESTA] — OPEN-05 |
@@ -136,8 +136,8 @@ Ollama + render en ComfyUI): ver `history/M4_production_plan.md`.
 
 ## 7. Decisiones
 
-Log único: `decisions/DECISIONS.md` (DEC-001..046). Pendientes: solo OPEN-03,
-04 y 05 (ver `RULES.md` §8; OPEN-01/02 y 07..14 resueltas en DEC-045 sin
+Log único: `decisions/DECISIONS.md` (DEC-001..050). Pendientes: OPEN-03, 04,
+05 y 15 (ver `RULES.md` §8; OPEN-01/02 y 07..14 resueltas en DEC-045 sin
 implementar todavía; OPEN-06 resuelta e implementada). Equivalencias de
 identificadores antiguos y mapa operación↔endpoint:
 `decisions/EQUIVALENCE_TABLE.md`.
@@ -165,7 +165,8 @@ BD; jerarquía Serie→Temporada→Capítulo→Escena→Beat→Shot se mantiene;
 reutilizan proveedores, servicios, repositorios y validación existentes; sin
 componentes duplicados ni infraestructura nueva sin necesidad demostrada.
 
-Secuencia interna A→B→C→D→E→F (C acopla A y B; D y E dependen de A/B; F
+Secuencia interna A→B→D→E→F (la gestión de la planificación aprobada y la
+adaptación del futuro, antes en C, forma parte de B; D y E dependen de A/B; F
 cierra). Cada subfase se convertirá en hito M## cuando se apruebe su paquete
 con alcance y pruebas (regla de nomenclatura: sin M5+ sin paquete aprobado).
 
@@ -182,25 +183,27 @@ narrativa queda congelada para toda la vida de la serie (DEC-048, R1.5):
 bible write-once, sin PATCH de bible, sin cambios de dirección/tono/universo/
 conflicto — la historia
 sigue evolucionando por el flujo, no reescribiendo las reglas.**
-**Estado: [APROBADO-PENDIENTE] en DEC-044 → [EXISTE] en su núcleo (generar,
-aprobar, versionado, regenerar; DEC-046).**
+**Estado: [EXISTE] (PL-A1 rediseñado, DEC-049; biblia inmutable desde la
+creación también para series manuales).**
 
 **B. PlanningService** — genera el arco narrativo de una temporada a partir de
 la definición de serie aprobada: outline completo (capítulos, títulos,
 loglines), clímax y desenlace de temporada. Respeta
 `max_chapters_per_season` (default 20, configurable — DEC-045). Valida
-coherencia arco↔definición de serie. Crea automáticamente los capítulos con
-estado `planned` (R1.1) y persiste la relación planificación↔capítulos.
-**La planificación requiere aprobación humana** (DEC-045) y **es puerta del
-desarrollo: la temporada completa se planifica antes del primer capítulo**
-(DEC-045).
-
-**C. Versionado de planificaciones** — **tablas independientes append-only**
-para definiciones de serie y planificaciones, con versión activa y vínculo
-capítulo↔versión (DEC-045). Regenerar nunca sobrescribe (R1.3/R1.4): los
-capítulos ya desarrollados/aprobados quedan anclados a su versión y **los
-capítulos `planned` se reorganizan con la nueva versión** al regenerar
-(DEC-045).
+coherencia arco↔definición de serie. **Propuesta stateless (DEC-050, mismo
+principio que las series): el LLM genera la propuesta, el frontend la retiene
+y solo se persiste el plan que el usuario aprueba — sin propuestas pendientes
+ni rechazadas ni historial.** Al aprobar, se crean los capítulos `planned`
+(R1.1). **Es puerta del desarrollo: la temporada completa se planifica antes
+del primer capítulo** (DEC-045). **Regeneración de un plan aprobado
+(DEC-050):** el LLM recibe como contexto el contenido ya desarrollado y
+aprobado; la nueva propuesta se adapta a ese contenido y respeta la
+continuidad narrativa; lo ya desarrollado/aprobado permanece intacto y solo
+puede reorganizarse o sustituirse el futuro no desarrollado; la nueva
+planificación requiere aprobación humana antes de sustituir la vigente.
+**Principio rector: la continuidad narrativa y el contenido aprobado tienen
+prioridad sobre una nueva planificación.** Trazabilidad plan→capítulo:
+pendiente de análisis (OPEN-15).
 
 **D. Integración con el desarrollo narrativo** — `ContextBuilder` incorpora
 la definición de serie y la planificación de la temporada al contexto;
@@ -217,12 +220,12 @@ narrativa, actualizando snapshot y resumen rodante con los aceptados
 (corresponde a la reubicación `event_proposals` ya aprobada). **Las
 rechazadas se conservan con estado y motivo** (DEC-045).
 
-**F. Revisión y simplificación de la API** — auditar los 30 endpoints
-(redundantes vs. necesarios, sin eliminar sin justificación), orientar la API
-a los flujos principales del producto y permitir que una operación coordine
-internamente varios servicios cuando corresponda, de modo que el futuro
-frontend no orqueste operaciones internas manualmente. Se mantienen los
-endpoints de consulta, revisión, aprobación y administración.
+**F. Revisión e integración de la API** — revisar los contratos y endpoints
+afectados por PL-A1, PL-B1, PL-D1 y PL-E1; comprobar coherencia entre
+servicios, schemas, repositorios y API; orientar la API a los flujos
+principales del producto y permitir que una operación coordine internamente
+varios servicios cuando corresponda, de modo que el futuro frontend no
+orqueste operaciones internas manualmente. Sin eliminaciones sin justificación.
 
 ### 8.3 Fases posteriores (secuenciadas tras §8.2) [APROBADO-PENDIENTE]
 
