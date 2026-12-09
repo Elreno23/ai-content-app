@@ -20,6 +20,19 @@ def test_http_correlation_middleware(client):
     assert cid1 != cid2
 
 
+ARC_API = {
+    "premise": "Premisa del arco aprobado vía API del test.",
+    "climax": "Clímax del arco aprobado vía API del test.",
+    "resolution": "Resolución del arco aprobado vía API del test.",
+}
+
+
+def _approve_arc(tc, seid: int) -> None:
+    """Aprueba un arco sin LLM (la aprobación no llama al provider)."""
+    r = tc.post(f"/seasons/{seid}/plan/approve", json={"plan": {"arc": ARC_API}})
+    assert r.status_code == 200, r.text
+
+
 def test_series_crud_and_404(client):
     tc, _, _ = client
     r = tc.post("/series", json={"name": "Mi Serie", "max_chapters_per_season": 5})
@@ -72,6 +85,7 @@ def test_chapter_delete(client):
     tc, _, _ = client
     sid = tc.post("/series", json={"name": "S"}).json()["id"]
     seid = tc.post(f"/series/{sid}/seasons", json={}).json()["id"]
+    _approve_arc(tc, seid)
     cid = tc.post(f"/seasons/{seid}/chapters", json={}).json()["id"]
 
     r = tc.delete(f"/chapters/{cid}")
@@ -171,6 +185,7 @@ def test_world_reads_404_before_approve(client):
     tc, _, _ = client
     sid = tc.post("/series", json={"name": "S"}).json()["id"]
     seid = tc.post(f"/series/{sid}/seasons", json={}).json()["id"]
+    _approve_arc(tc, seid)
     cid = tc.post(f"/seasons/{seid}/chapters", json={}).json()["id"]
     assert tc.get(f"/chapters/{cid}/snapshot").status_code == 404
     assert tc.get(f"/chapters/{cid}/rolling-summary").status_code == 404
@@ -182,6 +197,7 @@ def test_develop_approve_full_flow(client):
     tc, fake_bridge, fake_provider = client
     sid = tc.post("/series", json={"name": "S"}).json()["id"]
     seid = tc.post(f"/series/{sid}/seasons", json={}).json()["id"]
+    _approve_arc(tc, seid)
     cid = tc.post(f"/seasons/{seid}/chapters", json={}).json()["id"]
 
     r = tc.post(f"/chapters/{cid}/develop")
@@ -230,6 +246,7 @@ def test_shot_dispatch_poll_approve_flow(client):
     tc, fake_bridge, fake_provider = client
     sid = tc.post("/series", json={"name": "S"}).json()["id"]
     seid = tc.post(f"/series/{sid}/seasons", json={}).json()["id"]
+    _approve_arc(tc, seid)
     cid = tc.post(f"/seasons/{seid}/chapters", json={}).json()["id"]
 
     # shot sobre capítulo no aprobado -> 422

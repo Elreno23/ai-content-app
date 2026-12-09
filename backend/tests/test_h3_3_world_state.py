@@ -87,7 +87,7 @@ async def _seed_full_world(session) -> tuple[int, int]:
     series = Series(name="S", bible={"tone": "drama"})
     session.add(series)
     await session.flush()
-    season = Season(series_id=series.id, number=1)
+    season = Season(series_id=series.id, number=1, arc={"premise": "Premisa del arco del test de la temporada.", "climax": "Clímax del arco del test de la temporada.", "resolution": "Resolución del arco del test de la temporada."})
     session.add(season)
     await session.flush()
     chapter = Chapter(season_id=season.id, number=1)
@@ -221,7 +221,7 @@ def test_rolling_summary_chains_from_previous_season(fresh):
         async with make_session_maker(fresh)() as session:
             chapter_id, season1_id = await _seed_full_world(session)
             series_id = (await session.get(Season, season1_id)).series_id
-            season2 = Season(series_id=series_id, number=2)
+            season2 = Season(series_id=series_id, number=2, arc={"premise": "Premisa del arco del test de la temporada.", "climax": "Clímax del arco del test de la temporada.", "resolution": "Resolución del arco del test de la temporada."})
             session.add(season2)
             await session.flush()
             ch2 = Chapter(season_id=season2.id, number=1)

@@ -74,6 +74,15 @@ class ChapterService:
                     f"El capítulo {chapter_id} no está en estado 'planned' "
                     f"(estado actual: '{chapter.narrative_status}')."
                 )
+            # Puerta de planificación (PL-B1/R1.6): el arco aprobado es la
+            # condición para desarrollar; sin él no hay dirección narrativa.
+            season_for_door = await self.season_repo.get(chapter.season_id)
+            if season_for_door.arc is None:
+                raise NarrativeStateError(
+                    "La temporada no tiene arco aprobado: planifícala "
+                    "(POST /seasons/{id}/plan/approve) antes de desarrollar "
+                    "capítulos."
+                )
             context = await self.context_builder.build_chapter_context(chapter_id)
             prompt = self._build_development_prompt(context)
             structure = await self.provider.generate_chapter_structure(prompt)
@@ -102,6 +111,32 @@ class ChapterService:
             op.add(status=chapter.narrative_status,
                    proposals=len(proposals))
             return ChapterDevelopmentResult(chapter=chapter, proposals=proposals)
+
+    async def develop_next_chapter(
+        self, season_id: int
+    ) -> ChapterDevelopmentResult:
+        """Crea el siguiente capítulo y lo desarrolla dinámicamente (PL-B1).
+
+        Sin lista anticipada: el número lo asigna la temporada (next_number),
+        el título lo decide el LLM y el contenido se deriva del arco + biblia
+        + continuidad. Puerta: la temporada debe tener arco aprobado.
+        """
+        with log_op("chapter.develop_next", season_id=season_id, level=logging.INFO) as op:
+            season = await self.season_repo.get(season_id)
+            if season is None:
+                raise NotFoundError(f"La temporada {season_id} no existe.")
+            if season.arc is None:
+                raise NarrativeStateError(
+                    "La temporada no tiene arco aprobado: planifícala "
+                    "(POST /seasons/{id}/plan/approve) antes de desarrollar "
+                    "capítulos."
+                )
+            chapter = await self.chapter_repo.create(
+                season_id, await self.chapter_repo.next_number(season_id)
+            )
+            await self.db.commit()
+            op.add(chapter_id=chapter.id, number=chapter.number)
+        return await self.develop_chapter(chapter.id)
 
     async def approve_narrative(
         self, chapter_id: int, proposals: list[EventProposal] | None = None

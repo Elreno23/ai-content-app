@@ -162,6 +162,11 @@ con la migración 0010 (DROP TABLE series_definitions).
 | PL-C1 (versionado de planificaciones, fase independiente) | **Integrado en PL-B1** (gestión de planes aprobados + adaptación del futuro; sin versionado de propuestas) |
 | Secuencia PL A→B→C→D→E→F | A→B→D→E→F |
 
+PL-B1/DEC-053: `PlanningService` → **`SeasonService`**; planificación = solo
+el arco (`seasons.arc`, migración 0012); sin capítulos `planned`
+anticipados; desarrollo dinámico con `develop_next_chapter` (crea+desarrolla);
+puerta: sin arco, develop → 422. OPEN-15 disuelta por diseño.
+
 DEC-052: `WorldStateService.persist_events` dividido en `validate_proposals`
 (devuelve válidas, sin persistir) + `materialize_events` (solo en approve).
 `EventRejection`/`EventsPersistenceResult` eliminados; PL-E1/event_proposals

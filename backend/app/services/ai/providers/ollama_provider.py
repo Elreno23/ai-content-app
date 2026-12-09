@@ -11,6 +11,7 @@ from app.core.exceptions import (
     LLMTimeoutError,
 )
 from app.schemas.parsers.chapter_parser import ChapterOutput, ChapterStructure
+from app.schemas.parsers.planning_parser import SeasonPlanOutput, SeasonPlanStructure
 from app.schemas.parsers.series_parser import (
     SeriesDefinitionOutput,
     SeriesDefinitionStructure,
@@ -327,6 +328,77 @@ class OllamaProvider(BaseAIProvider):
                 raise LLMResponseError(
                     "El LLM produjo una definición que no cumple "
                     "SERIES_DEFINITION_SCHEMA",
+                    raw_detail=raw_json,
+                ) from e
+
+    async def generate_season_plan(self, prompt: str) -> SeasonPlanStructure:
+        """Genera la propuesta de ARCO de temporada (PL-B1).
+
+        Contrato: en éxito retorna SeasonPlanStructure validada contra
+        PLANNING_SCHEMA. En fallo lanza LLMProviderError o subclase.
+        """
+        with log_op(
+            "llm.call", call="season_plan",
+            model=self.model_name, output="season_plan",
+        ):
+            payload = {
+                "model": self.model_name,
+                "messages": [{"role": "user", "content": prompt}],
+                "format": "json",
+                "stream": False,
+                "think": False,
+                "options": {**self.generation_options, "num_predict": 1024},
+            }
+            try:
+                async with httpx.AsyncClient(timeout=self.timeout) as client:
+                    response = await client.post(
+                        self.ollama_chat_url,
+                        json=payload,
+                        headers={"Content-Type": "application/json"},
+                    )
+            except httpx.TimeoutException as e:
+                raise LLMTimeoutError(
+                    "Ollama tardó demasiado en generar el arco de temporada."
+                ) from e
+            except httpx.ConnectError as e:
+                raise LLMConnectionError(
+                    "No se pudo conectar con Ollama. ¿Está el servidor levantado?"
+                ) from e
+            except httpx.HTTPError as e:
+                raise LLMConnectionError(
+                    f"Fallo de red contra Ollama: {e}"
+                ) from e
+
+            if response.status_code != 200:
+                raise LLMResponseError(
+                    f"Error en Ollama (status {response.status_code}): "
+                    f"{response.text[:200]}"
+                )
+            try:
+                data = response.json()
+            except ValueError as e:
+                raise LLMResponseError(
+                    "La respuesta de Ollama no es un JSON válido"
+                ) from e
+            if "message" not in data:
+                raise LLMResponseError(
+                    f"Respuesta de Ollama inesperada: {str(data)[:200]}"
+                )
+            raw_json = data["message"].get("content")
+            if not isinstance(raw_json, str) or not raw_json:
+                raise LLMResponseError(
+                    f"Respuesta de Ollama sin contenido de texto: {str(data)[:200]}"
+                )
+            try:
+                output = SeasonPlanOutput.model_validate_json(raw_json)
+                return output.season_plan
+            except ValidationError as e:
+                logger.error(
+                    "Pydantic falló al validar el arco de temporada del LLM: %s", e
+                )
+                logger.error("Texto crudo del LLM: %s", raw_json)
+                raise LLMResponseError(
+                    "El LLM produjo un arco que no cumple PLANNING_SCHEMA",
                     raw_detail=raw_json,
                 ) from e
 

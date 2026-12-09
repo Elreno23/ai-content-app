@@ -15,6 +15,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.parsers.planning_parser import ArcStructure, SeasonPlanStructure
 from app.schemas.parsers.series_parser import SeriesDefinitionStructure
 
 
@@ -92,6 +93,37 @@ class SeasonOut(Out):
     series_id: int
     number: int
     title: str | None
+
+
+# --- Planificación de temporada (PL-B1: solo el arco) ---
+
+class SeasonPlanHintsIn(StrictIn):
+    premise: str | None = Field(default=None, min_length=1, max_length=2000)
+    climax: str | None = Field(default=None, min_length=1, max_length=2000)
+    tone: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+class SeasonPlanGenerateIn(StrictIn):
+    hints: SeasonPlanHintsIn | None = None
+
+
+class SeasonArcOut(Out):
+    premise: str
+    climax: str
+    resolution: str
+
+
+class SeasonPlanProposalOut(SeasonPlanStructure):
+    """Propuesta de arco SIN estado: el frontend la retiene."""
+
+
+class SeasonPlanApprovalIn(StrictIn):
+    plan: SeasonPlanStructure
+
+
+class SeasonPlanOut(Out):
+    season_id: int
+    arc: SeasonArcOut
 
 
 # --- Chapters ---

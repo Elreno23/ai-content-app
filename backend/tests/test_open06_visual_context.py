@@ -73,7 +73,7 @@ async def _seed_world(session) -> int:
     series = Series(name="S", bible={"tone": "drama"})
     session.add(series)
     await session.flush()
-    season = Season(series_id=series.id, number=1)
+    season = Season(series_id=series.id, number=1, arc={"premise": "Premisa del arco del test de la temporada.", "climax": "Clímax del arco del test de la temporada.", "resolution": "Resolución del arco del test de la temporada."})
     session.add(season)
     await session.flush()
     chapter = Chapter(season_id=season.id, number=1)

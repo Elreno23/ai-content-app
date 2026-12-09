@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, UniqueConstraint, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -24,6 +25,9 @@ class Season(Base):
     )
     number: Mapped[int] = mapped_column(nullable=False)
     title: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # Arco narrativo aprobado (PL-B1/DEC-053): {premise, climax, resolution}.
+    # NULL = temporada sin plan; es la puerta del desarrollo (R1.6/OPEN-09).
+    arc: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

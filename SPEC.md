@@ -85,7 +85,7 @@ Detalles y garantías: `DATA_MODEL.md`.
 
 ```
 develop_chapter(chapter_id):
-  valida 'planned' → ContextBuilder → Ollama (una llamada, ~8-13 min)
+  valida 'planned' + arco aprobado → ContextBuilder → Ollama (una llamada, ~8-13 min)
   → ChapterStructure validada (4-6 escenas × 2-5 beats + events ≤12)
   → flush escenas/beats → valida propuestas de eventos (refs)
   → narrative_status='narrative_complete' → commit (rollback total)
@@ -129,7 +129,8 @@ Ollama + render en ComfyUI): ver `history/M4_production_plan.md`.
 | Config externalizada (pydantic-settings) + composition root (Depends) | [EXISTE] |
 | Endpoints HTTP de negocio (CRUD + flujo narrativo + flujo visual) | [EXISTE] |
 | Definición de serie por LLM: propuesta stateless + aprobación creadora (PL-A1 rediseñado, DEC-049) | [EXISTE] |
-| **Fase prioritaria: planificación narrativa automatizada (B, D, E, F — ver §8.2)** | **[APROBADO-PENDIENTE]** |
+| Planificación de temporada = arco (SeasonService, puerta del desarrollo) | [EXISTE] |
+| **Fase prioritaria restante (D integración pulida, E eventos en planes, F revisión API — ver §8.2)** | **[APROBADO-PENDIENTE]** |
 | Worker ComfyUI + polling automático (secuenciado tras §8.2; el poll sigue siendo llamada explícita) | [APROBADO-PENDIENTE] |
 | Consistencia visual de personajes (referencias de imagen/LoRA) | [PROPUESTA] — OPEN-04 |
 | Pipeline de vídeo | [PROPUESTA] — OPEN-05 |
@@ -190,24 +191,19 @@ sigue evolucionando por el flujo, no reescribiendo las reglas.**
 **Estado: [EXISTE] (PL-A1 rediseñado, DEC-049; biblia inmutable desde la
 creación también para series manuales).**
 
-**B. PlanningService** — genera el arco narrativo de una temporada a partir de
-la definición de serie aprobada: outline completo (capítulos, títulos,
-loglines), clímax y desenlace de temporada. Respeta
-`max_chapters_per_season` (default 20, configurable — DEC-045). Valida
-coherencia arco↔definición de serie. **Propuesta stateless (DEC-050, mismo
-principio que las series): el LLM genera la propuesta, el frontend la retiene
-y solo se persiste el plan que el usuario aprueba — sin propuestas pendientes
-ni rechazadas ni historial.** Al aprobar, se crean los capítulos `planned`
-(R1.1). **Es puerta del desarrollo: la temporada completa se planifica antes
-del primer capítulo** (DEC-045). **Regeneración de un plan aprobado
-(DEC-050):** el LLM recibe como contexto el contenido ya desarrollado y
-aprobado; la nueva propuesta se adapta a ese contenido y respeta la
-continuidad narrativa; lo ya desarrollado/aprobado permanece intacto y solo
-puede reorganizarse o sustituirse el futuro no desarrollado; la nueva
-planificación requiere aprobación humana antes de sustituir la vigente.
-**Principio rector: la continuidad narrativa y el contenido aprobado tienen
-prioridad sobre una nueva planificación.** Trazabilidad plan→capítulo:
-pendiente de análisis (OPEN-15).
+**B. SeasonService (antes PlanningService) — planificación = arco
+[EXISTE, DEC-053]**: la planificación de una temporada es EXCLUSIVAMENTE su
+arco narrativo (`seasons.arc`: premise/climax/resolution, migración 0012).
+**Propuesta stateless**: `POST /seasons/{sid}/plan/generate` devuelve el
+arco al frontend sin persistir; `POST /seasons/{sid}/plan/approve` lo
+revalida y lo persiste en una transacción. **Sin lista anticipada de
+capítulos** — los títulos y números los decide el LLM en el desarrollo
+dinámico (`ChapterService.develop_next_chapter` crea el capítulo siguiente y
+lo desarrolla; el contexto del develop incluye el arco). **Puerta del
+desarrollo**: sin arco aprobado, develop rechaza (OPEN-09). **Regeneración
+(R1.6)**: el contexto incluye el contenido ya desarrollado; el arco vigente
+solo se sustituye con aprobación humana; lo aprobado permanece intacto.
+OPEN-15 (trazabilidad) disuelta por diseño.
 
 **D. Integración con el desarrollo narrativo** — `ContextBuilder` incorpora
 la definición de serie y la planificación de la temporada al contexto;

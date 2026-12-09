@@ -1292,3 +1292,47 @@ de desarrollo ya no contiene la sección LOGLINE e incorpora restricciones
 explícitas de no-creación; PL-B1 ajusta su diseño (planifica con
 number+title, sin loglines; el arco entra en el contexto del develop);
 R6/RULES y SPEC actualizados; `test_alembic_baseline` head → 0011.
+
+
+---
+
+## DEC-053 PL-B1: planificación = arco de temporada; desarrollo dinámico de capítulos [APROBADA — decisión del usuario, implementada; simplifica PL-B1 y disuelve OPEN-15]
+
+**Decisiones aprobadas.**
+1. **La planificación de temporada es EXCLUSIVAMENTE su arco narrativo**
+   (`premise`/`climax`/`resolution`, PLANNING_SCHEMA + `planning_parser`).
+   El LLM NO genera lista de capítulos: títulos y números pertenecen al
+   desarrollo dinámico. Servicios renombrados con coherencia de entidad:
+   `SeasonService` (antes PlanningService).
+2. **Flujo stateless** (DEC-049/050 aplicado): `generate_season_plan`
+   devuelve la propuesta sin persistir; `approve_season_plan` la revalida y
+   persiste en `seasons.arc` (columna JSONB nueva, migración 0012) en una
+   transacción. La regeneración usa el contexto del contenido ya
+   desarrollado (R1.6) y el arco vigente solo se sustituye con aprobación
+   humana.
+3. **Desarrollo dinámico**: `ChapterService.develop_next_chapter(season_id)`
+   crea el capítulo siguiente (número automático, título del LLM) y lo
+   desarrolla. El contexto del develop incluye `season_arc` (build_chapter_context
+   ampliado): el LLM decide qué sucede a continuación bajo el arco, la
+   biblia y la continuidad.
+4. **Puerta (OPEN-09/R1.6)**: `develop_chapter` y `develop_next_chapter`
+   exigen arco aprobado (422 si `seasons.arc IS NULL`).
+5. **Sin `planned` anticipados**: PlanningService ya no crea ni sustituye
+   capítulos planificados; el CRUD manual de capítulos se conserva.
+
+**Eliminado del diseño anterior.** `chapters[]` del contrato de
+planificación, numeración anticipada, validación de colisiones de capítulos
+planificados, creación anticipada de `planned` y su sustitución en la
+regeneración.
+
+**OPEN-15 disuelta.** Con arco-sin-capítulos no hay lista que trazar: la
+procedencia plan→capítulo deja de tener objeto (el único vínculo es que el
+capítulo se desarrolló bajo el arco vigente). Queda documentada como
+disuelta por diseño, no como decisión de traza.
+
+**Consecuencias.** PL-D1 queda absorbida en su mayor parte (el arco ya está
+en el contexto del develop; queda pulir posición/gancho si procede);
+`SeasonPlanOut` expone `{season_id, arc}`; los desarrollados siguen
+inmutables en regeneración (R1.6); suite adaptada: los develops de pruebas
+siembran arco (h3_2/h3_3/open06) o lo aprueban vía API (test_api, la
+aprobación no llama al LLM); num_predict del arco: 1024 (salida corta).

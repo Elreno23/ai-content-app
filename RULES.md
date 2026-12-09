@@ -15,32 +15,34 @@
 **[OBJETIVO]** La planificación global de la temporada (resumen de sus capítulos) se
 realiza antes del desarrollo individual de los capítulos.
 
-R1.1 — Los capítulos planificados son **entidades reales** con estado `planned`, no una
-lista de texto paralela. La planificación y los capítulos son la misma entidad en dos
-momentos del ciclo de vida (evita duplicidad y divergencia outline↔capítulos).
+R1.1 — La planificación de temporada es **exclusivamente su arco narrativo**
+(DEC-053): premise/climax/resolution en `seasons.arc`. NO hay lista anticipada
+de capítulos: los títulos y números los decide el LLM en el desarrollo
+dinámico de cada capítulo (ChapterService.develop_next_chapter). El CRUD
+manual de capítulos se conserva.
 
 R1.2 — [OBJETIVO] El límite de capítulos por temporada es **configurable por
 serie**: valor por defecto 20 cuando `max_chapters_per_season` es null
 (DEC-045; implementación en PL-B1).
 
-R1.3 — Las definiciones de serie **NO se versionan** (DEC-049): las
-propuestas del LLM viven en el frontend y solo lo aprobado se persiste (la
-serie nace con su definición). Las planificaciones de temporada siguen el
-mismo principio (DEC-050): propuesta stateless, solo se persiste el plan
-aprobado. Trazabilidad plan→capítulo: **[PENDIENTE]** (OPEN-15).
+R1.3 — Las definiciones de serie y las planificaciones de temporada **NO se
+versionan ni persisten como propuestas** (DEC-049/050/053): propuesta
+stateless, solo se persiste lo aprobado (serie nace con biblia; temporada
+con `seasons.arc`). La trazabilidad plan→capítulo queda **disuelta por
+diseño** (OPEN-15): sin listas anticipadas no hay procedencia que trazar.
 
 R1.4 — Los capítulos **ya desarrollados no se modifican automáticamente** cuando cambia
 una planificación. Un cambio de planificación afecta solo a capítulos en estado
 `planned` (y posteriores). Si el usuario quiere realinear un capítulo desarrollado con
 la nueva planificación, es una acción explícita suya, nunca un efecto colateral.
 
-R1.6 — **Regeneración de una planificación aprobada (DEC-050)**: el LLM
+R1.6 — [EXISTE] **Regeneración del arco aprobado (DEC-050/053)**: el LLM
 recibe como contexto el contenido ya desarrollado y aprobado; la nueva
-propuesta se adapta a ese contenido y respeta la continuidad narrativa; lo
-aprobado permanece intacto y solo puede reorganizarse o sustituirse el
-futuro no desarrollado; la nueva planificación requiere aprobación humana
-antes de sustituir la vigente. La continuidad narrativa y el contenido
-aprobado tienen prioridad sobre la nueva planificación.
+propuesta se adapta y respeta la continuidad; lo aprobado permanece intacto
+(no hay "futuro planificado" que reorganizar: la planificación es solo el
+arco); el arco vigente se sustituye únicamente con aprobación humana
+(`approve_season_plan`). Puerta de desarrollo [EXISTE]: sin arco aprobado,
+develop rechaza con 422 (OPEN-09).
 
 - Por qué: el trabajo narrativo ya desarrollado (y sus generaciones asociadas) es
   patrimonio persistido; una re-planificación no puede invalidarlo silenciosamente.
@@ -223,7 +225,7 @@ PL-A1..E1, SPEC §8.2). Pendientes actuales:
 | OPEN-03 | Re-apertura de capítulos aprobados (`narrative_approved → drafting`; era P6-b) | Flujo de trabajo |
 | OPEN-04 | Consistencia visual de personajes. Nivel prompt (`appearance_prompt` en el prompt de imagen): implementado (DEC-034). Niveles con imagen de referencia (character sheet / IP-Adapter) y LoRA: bloque con decisión propia (requiere instalar custom nodes en ComfyUI) | Campos visuales |
 | OPEN-05 | Pipeline de vídeo | Outputs de `Generation` |
-| OPEN-15 | Trazabilidad de planificaciones: ¿se necesita una referencia mínima que identifique qué planificación aprobada dio origen a cada capítulo? (alternativas analizadas en DEC-050: logline como traza implícita vs. FK mínima `planning_id` — NO se reintroduce el versionado completo de PL-C1) | PL-B1 |
+| ~~OPEN-15~~ | **DISUELTA por diseño (DEC-053)**: la planificación es solo el arco; sin listas anticipadas de capítulos no hay procedencia que trazar | — |
 | ~~OPEN-06~~ | **RESUELTO (DEC-040, implementado)**: contexto visual interno (A) + `Scene.location_id` y `Beat <-> Character` (B). Alternativa C descartada | — |
 | ~~OPEN-01/02~~ | **RESUELTAS (DEC-045, ajustadas por DEC-049/050)**: sin versionado de propuestas (límite 20 por defecto configurable sigue vigente — OPEN-02) | PL-B1 |
 | ~~OPEN-07..14~~ | **RESUELTAS (DEC-045, sin implementar)**: brief opcional · ideas desde cero · plan completa antes del primer capítulo · desenlace global desde la definición · aprobación humana de definición y plan · regeneración reorganiza capítulos `planned` · propuestas rechazadas conservadas con estado y motivo | Paquetes PL-A1..E1 (§8.2) |

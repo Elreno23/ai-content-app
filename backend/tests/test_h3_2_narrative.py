@@ -169,6 +169,7 @@ def test_parser_rejects_short_content():
 async def _seed_series_season_chapter(session) -> int:
     series = await SeriesRepository(session).create("S")
     season = await SeasonRepository(session).create(series.id, 1)
+    season.arc = {"premise": "Premisa del arco del test de la temporada.", "climax": "Clímax del arco del test de la temporada.", "resolution": "Resolución del arco del test de la temporada."}
     chapter = await ChapterRepository(session).create(season.id, 1)
     await session.commit()
     return chapter.id
@@ -282,6 +283,7 @@ def test_context_builder_assembles_structure_context(fresh):
                 "Mi Serie", bible={"tone": "drama"}, max_chapters_per_season=20
             )
             season = await SeasonRepository(session).create(series.id, 1)
+            season.arc = {"premise": "Premisa del arco del test de la temporada.", "climax": "Clímax del arco del test de la temporada.", "resolution": "Resolución del arco del test de la temporada."}
             await ChapterRepository(session).create(season.id, 1)
             ch2 = await ChapterRepository(session).create(season.id, 2)
             await session.commit()

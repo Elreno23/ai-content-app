@@ -93,6 +93,26 @@ async def delete_chapter(chapter_id: int, db: AsyncSession = Depends(get_db)) ->
 # --- Flujo narrativo (largo: petición abierta mientras llama al LLM) ---
 
 
+@router.post(
+    "/develop-next",
+    response_model=DevelopOutcome,
+    status_code=status.HTTP_201_CREATED,
+)
+async def develop_next_chapter(
+    season_id: int,
+    service: ChapterService = Depends(get_chapter_service),
+) -> DevelopOutcome:
+    """Desarrollo dinámico (DEC-053): crea el siguiente capítulo (número
+    automático, título lo decide el LLM) y lo desarrolla."""
+    result = await service.develop_next_chapter(season_id)
+    return DevelopOutcome(
+        chapter=result.chapter,
+        result=DevelopResultOut(
+            proposals=[EventProposalOut.model_validate(p) for p in result.proposals]
+        ),
+    )
+
+
 @chapters_router.post("/{chapter_id}/develop", response_model=DevelopOutcome)
 async def develop_chapter(
     chapter_id: int,

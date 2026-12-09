@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PLANNING_SCHEMA",
+  "description": "Contrato de salida del LLM para la planificación de temporada (PL-B1). Envoltorio obligatorio: {\"season_plan\": {...}}. La planificación es EXCLUSIVAMENTE el arco narrativo (DEC-053): sin lista de capítulos — los títulos y números los decide el LLM en el desarrollo dinámico.",
+  "type": "object",
+  "required": ["season_plan"],
+  "additionalProperties": false,
+  "properties": {
+    "season_plan": { "$ref": "#/$defs/seasonPlan" }
+  },
+  "$defs": {
+    "seasonPlan": {
+      "type": "object",
+      "required": ["arc"],
+      "additionalProperties": false,
+      "properties": {
+        "arc": { "$ref": "#/$defs/arc" }
+      }
+    },
+    "arc": {
+      "type": "object",
+      "required": ["premise", "climax", "resolution"],
+      "additionalProperties": false,
+      "properties": {
+        "premise": { "type": "string", "minLength": 20, "maxLength": 2000 },
+        "climax": { "type": "string", "minLength": 20, "maxLength": 2000 },
+        "resolution": { "type": "string", "minLength": 20, "maxLength": 2000 }
+      }
+    }
+  }
+}

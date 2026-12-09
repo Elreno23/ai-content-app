@@ -20,7 +20,7 @@ def test_history_contains_single_baseline():
 def test_current_is_head():
     result = run_alembic(["current"])
     assert result.returncode == 0
-    assert "0011_drop_chapters_logline (head)" in result.stdout
+    assert "0012_add_seasons_arc (head)" in result.stdout
 
 
 def test_upgrade_sql_matches_real_schema():

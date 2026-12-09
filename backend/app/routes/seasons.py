@@ -6,11 +6,20 @@ number opcional en POST: None = siguiente número disponible.
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import app.dependencies as deps
 from app.core.exceptions import NotFoundError
 from app.db.connection import get_db
 from app.repositories.series_repository import SeriesRepository
 from app.repositories.season_repository import SeasonRepository
-from app.schemas.api_models import SeasonIn, SeasonOut
+from app.schemas.api_models import (
+    SeasonIn,
+    SeasonOut,
+    SeasonPlanApprovalIn,
+    SeasonPlanGenerateIn,
+    SeasonPlanOut,
+    SeasonPlanProposalOut,
+)
+from app.services.narrative.season_service import SeasonService
 
 router = APIRouter(prefix="/series/{series_id}/seasons", tags=["seasons"])
 
@@ -51,6 +60,49 @@ async def list_seasons(
 
 
 seasons_router = APIRouter(prefix="/seasons", tags=["seasons"])
+
+
+async def _season_service(
+    db: AsyncSession = Depends(get_db),
+    provider=Depends(deps.get_ollama_provider),
+) -> SeasonService:
+    return SeasonService(db, provider)
+
+
+@seasons_router.post("/{season_id}/plan/generate", response_model=SeasonPlanProposalOut)
+async def generate_season_plan(
+    season_id: int,
+    body: SeasonPlanGenerateIn | None = None,
+    service: SeasonService = Depends(_season_service),
+) -> SeasonPlanProposalOut:
+    """Propuesta de arco SIN persistencia (DEC-053): el frontend la retiene."""
+    hints = body.hints.model_dump() if body and body.hints else None
+    return await service.generate_season_plan(season_id, hints)
+
+
+@seasons_router.post("/{season_id}/plan/approve", response_model=SeasonPlanOut)
+async def approve_season_plan(
+    season_id: int,
+    body: SeasonPlanApprovalIn,
+    service: SeasonService = Depends(_season_service),
+) -> SeasonPlanOut:
+    """Aprueba la propuesta: persiste el arco en seasons.arc (1 transacción)."""
+    season = await service.approve_season_plan(season_id, body.plan)
+    return SeasonPlanOut(season_id=season.id, arc=season.arc)
+
+
+@seasons_router.get("/{season_id}/plan", response_model=SeasonPlanOut)
+async def get_season_plan(
+    season_id: int,
+    repos: tuple[SeriesRepository, SeasonRepository] = Depends(_repos),
+) -> SeasonPlanOut:
+    season_repo = repos[1]
+    season = await season_repo.get(season_id)
+    if season is None:
+        raise NotFoundError(f"La temporada {season_id} no existe.")
+    if season.arc is None:
+        raise NotFoundError("La temporada no tiene plan aprobado.")
+    return SeasonPlanOut(season_id=season.id, arc=season.arc)
 
 
 @seasons_router.get("/{season_id}", response_model=SeasonOut)

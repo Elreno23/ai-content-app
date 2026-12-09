@@ -13,9 +13,9 @@
 - **Las propuestas del LLM no se persisten** (DEC-049/050): ni las de series
   ni las de planificaciones de temporada — el frontend las retiene y solo lo
   aprobado entra en la BD (creación de serie + biblia + catálogo, o plan de
-  temporada con sus capítulos `planned`, en una transacción). El
-  almacenamiento de los planes aprobados y la trazabilidad plan→capítulo se
-  definen en PL-B1 (trazabilidad: OPEN-15).
+  temporada con su arco, en una transacción). El plan aprobado de una
+  temporada es su arco en `seasons.arc` (DEC-053); OPEN-15 disuelta por
+  diseño.
 - Los repositorios hacen `flush` sin commit; el commit es del servicio
   (una sesión = una transacción de negocio, rollback total ante fallo).
 - DEC-052: las propuestas de eventos se validan en develop (sin persistir)
@@ -33,7 +33,9 @@
   (DEC-045; la aplicación del límite llega con PL-B1). **La serie es
   completamente inmutable tras su creación** (DEC-051): name/bible/
   max_chapters sin operación de actualización (sin PATCH).
-- **`seasons`**: numeración única por serie; FK CASCADE.
+- **`seasons`**: numeración única por serie; FK CASCADE; `arc` JSONB
+  nullable (PL-B1/DEC-053: arco aprobado {premise, climax, resolution};
+  NULL = sin plan, puerta del desarrollo).
 - **`chapters`**: numeración única por temporada; `summary`
   (persistida en develop — DEC-021; sin logline desde DEC-052); **dos ejes de estado** con CHECK:
   `narrative_status IN (planned, drafting, narrative_complete,

@@ -73,9 +73,60 @@ class ContextBuilder:
             "max_chapters_per_season": series.max_chapters_per_season,
             "season_number": season.number,
             "chapter_number": chapter.number,
+            "season_arc": season.arc,  # PL-B1: conductor del desarrollo dinámico
             "previous_chapters": previous,
             "characters": characters,
             "locations": locations,
             "rolling_summary": rolling.summary if rolling else None,
             "latest_snapshot": latest_snapshot.payload if latest_snapshot else None,
         }
+
+    async def build_season_plan_context(
+        self, season_id: int, include_developed: bool = False
+    ) -> dict:
+        """Contexto para la generación del arco de temporada (PL-B1).
+
+        Base: biblia + catálogo + número de temporada. Regeneración
+        (include_developed): añade los capítulos ya desarrollados (resúmenes)
+        y el resumen rodante, para que la nueva propuesta respete la
+        continuidad (R1.6).
+        """
+        season = await self.db.get(Season, season_id)
+        if season is None:
+            raise ValueError(f"Temporada {season_id} no encontrada")
+        series = await self.db.get(Series, season.series_id)
+        context = {
+            "series_name": series.name,
+            "bible": series.bible,
+            "season_number": season.number,
+            "characters": [
+                {"name": c.name, "description": c.description}
+                for c in await self.character_repo.list_by_series(series.id)
+            ],
+            "locations": [
+                l.name for l in await self.location_repo.list_by_series(series.id)
+            ],
+        }
+        if include_developed:
+            developed = await self.db.scalars(
+                select(Chapter)
+                .where(
+                    Chapter.season_id == season.id,
+                    Chapter.narrative_status.in_(
+                        ("narrative_complete", "narrative_approved")
+                    ),
+                )
+                .order_by(Chapter.number)
+            )
+            context["developed_chapters"] = [
+                {
+                    "number": ch.number,
+                    "title": ch.title,
+                    "summary": ch.summary,
+                    "narrative_status": ch.narrative_status,
+                }
+                for ch in developed
+            ]
+            rolling = await self.world_state_repo.get_rolling_summary(season.id)
+            context["rolling_summary"] = rolling.summary if rolling else None
+        return context
