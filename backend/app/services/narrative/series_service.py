@@ -101,8 +101,8 @@ class SeriesService:
         self, series_id: int, items: list, kind: str
     ) -> list[Character | Location]:
         """Crea el catálogo de la definición aprobada (filas reales)."""
-        assert kind in ("character", "location")
-        repo = self.character_repo if kind == "character" else self.location_repo
+        if kind not in ("character", "location"):
+            raise ValueError(f"Unsupported catalog kind: {kind}")
         out: list[Character | Location] = []
         for item in items:
             if kind == "character":
