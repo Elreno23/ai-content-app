@@ -49,13 +49,13 @@ aprobado tienen prioridad sobre la nueva planificación.
 
 ## 1bis. Regla: inmutabilidad de la identidad narrativa (nueva, DEC-048)
 
-R1.5 — Una vez creada la serie (vía propuesta aprobada o manualmente con
-bible), su identidad narrativa queda congelada durante toda la vida de la
-serie: la biblia es **write-once** (PATCH con bible → 422, guard [EXISTE]
-verificado en suite). La HISTORIA sigue evolucionando por el flujo (eventos,
-personajes, relaciones, ubicaciones, capítulos planificados) — lo congelado
-son las reglas narrativas que dan coherencia, no su desarrollo.
-`name`/`max_chapters_per_season` no son identidad narrativa.
+R1.5 — Una vez creada la serie (vía propuesta aprobada o manualmente), es
+**completamente inmutable**: no se puede modificar `name`, `bible` ni
+`max_chapters_per_season` (DEC-051). **NO existe operación de actualización
+de series**: PATCH sobre la ruta responde 405 (guard [EXISTE] verificado en
+suite). La HISTORIA sigue evolucionando por el flujo (eventos, personajes,
+relaciones, ubicaciones, capítulos planificados) — lo congelado son las
+reglas narrativas que dan coherencia, no su desarrollo.
 
 ## 2. Regla: ciclo de vida del capítulo con finalización separada
 

@@ -36,7 +36,8 @@ siendo manual (CRUD HTTP); la fase prioritaria del plan (§8.2) la automatiza.
 HTTP: main.py — health "/" + 9 exception handlers (404/422/500/502/503/504)
         + middleware de correlación (cid por petición, X-Correlation-ID,
         DEC-041/043) + routers en app/routes/ (30 endpoints de negocio, DEC-043):
-  series/seasons/chapters CRUD; characters/locations CRUD (409 por
+  series (sin PATCH — inmutables, DEC-051)/seasons/chapters CRUD;
+  characters/locations CRUD (409 por
   nombre duplicado, solo índice uq_characters_series_name);
   develop + approve-narrative (petición abierta durante el LLM:
   capítulo ~9 min con qwen-local en CPU); lecturas de estructura
@@ -179,8 +180,9 @@ biblia narrativa estructurada. Contrato JSON nuevo con validaciones backend.
 devuelve la propuesta validada al frontend, que la retiene; si el usuario la
 aprueba, `POST /series/define` la revalida y crea la serie + biblia +
 catálogo en una transacción. **Tras la aprobación/creación la identidad
-narrativa queda congelada para toda la vida de la serie (DEC-048, R1.5):
-bible write-once, sin PATCH de bible, sin cambios de dirección/tono/universo/
+narrativa queda congelada para toda la vida de la serie (DEC-048, R1.5,
+DEC-051): la serie es completamente inmutable (sin PATCH — 405), bible
+write-once, sin cambios de dirección/tono/universo/
 conflicto — la historia
 sigue evolucionando por el flujo, no reescribiendo las reglas.**
 **Estado: [EXISTE] (PL-A1 rediseñado, DEC-049; biblia inmutable desde la

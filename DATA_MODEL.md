@@ -27,7 +27,9 @@
 - **`series`**: biblia (JSONB, **write-once** — DEC-048/R1.5: se fija al crear
   la serie, manualmente o vía propuesta aprobada, y no se edita),
   `max_chapters_per_season` nullable — null significa límite por defecto 20
-  (DEC-045; la aplicación del límite llega con PL-B1).
+  (DEC-045; la aplicación del límite llega con PL-B1). **La serie es
+  completamente inmutable tras su creación** (DEC-051): name/bible/
+  max_chapters sin operación de actualización (sin PATCH).
 - **`seasons`**: numeración única por serie; FK CASCADE.
 - **`chapters`**: numeración única por temporada; `logline`; `summary`
   (persistida en develop — DEC-021); **dos ejes de estado** con CHECK:

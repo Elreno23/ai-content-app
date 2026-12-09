@@ -101,20 +101,6 @@ def test_list_all_series(fresh):
     run(body())
 
 
-def test_update_series(fresh):
-    async def body():
-        async with make_session_maker(fresh)() as session:
-            repo = SeriesRepository(session)
-            created = await repo.create("Original")
-            await session.commit()
-            await repo.update(created.id, name="Modificada", max_chapters_per_season=10)
-            await session.commit()
-            fetched = await repo.get(created.id)
-            assert fetched.name == "Modificada"
-            assert fetched.max_chapters_per_season == 10
-            assert await repo.update(99999, name="x") is None
-    run(body())
-
 
 def test_delete_series(fresh):
     async def body():

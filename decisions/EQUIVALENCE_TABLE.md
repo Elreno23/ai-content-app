@@ -110,7 +110,7 @@ datos históricos; DEC-040 = contexto visual A+B).
 
 | Operación (servicio/repositorio) | Endpoint(s) |
 |---|---|
-| SeriesRepository CRUD | `POST/GET /series`, `GET/PATCH/DELETE /series/{id}` |
+| SeriesRepository (sin update — inmutables, DEC-051) | `POST/GET /series`, `GET/DELETE /series/{id}` |
 | SeasonRepository CRUD (+ next_number) | `POST/GET /series/{sid}/seasons`, `GET/DELETE /seasons/{id}` |
 | ChapterRepository CRUD (+ next_number) | `POST/GET /seasons/{sid}/chapters`, `GET/DELETE /chapters/{id}` |
 | Character/LocationRepository CRUD | `POST/GET /series/{sid}/characters|locations`, `GET/DELETE /characters|locations/{id}` (409 solo characters) |

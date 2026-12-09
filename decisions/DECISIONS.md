@@ -1221,3 +1221,32 @@ generación stateless, aprobación persistente, creación de capítulos planned,
 regeneración con contexto aprobado, protección de lo aprobado y la
 decisión OPEN-15 sobre trazabilidad); ningún cambio de código, modelos,
 esquemas ni migraciones en esta decisión (solo documental).
+
+
+---
+
+## DEC-051 Serie completamente inmutable: sin operación de actualización [APROBADA — decisión del usuario, implementada; sustituye el matiz "name/max_chapters editables" de DEC-048/049]
+
+**Decisión.** Una serie es completamente inmutable desde su creación: no se
+puede modificar `name`, `bible` ni `max_chapters_per_season`, ni en series
+creadas manualmente ni en las generadas por LLM y aprobadas. **No existe
+operación de actualización de series**: el endpoint `PATCH /series/{id}` se
+elimina (un PATCH sobre la ruta responde 405), junto con `SeriesUpdateIn` y
+`SeriesRepository.update()` (único consumidor: el PATCH eliminado). Se
+conservan creación manual, generación de propuestas, aprobación, consulta y
+listado; `DELETE` no se toca (destrucción ≠ modificación; su riesgo sigue
+registrado aparte).
+
+**Motivo.** Coherencia con la inmutabilidad de la identidad narrativa
+(DEC-048/R1.5): distinguir campos "no narrativos" editables introducía una
+excepción sin valor de producto y una puerta de divergencia entre lo
+aprobado y lo persistido.
+
+**Alternativa descartada.** Mantener PATCH solo para name/max_chapters
+(permitía retitular tras aprobar, contradiciendo la inmutabilidad total).
+
+**Consecuencias.** Una errata en el name solo se corrige recreando la serie
+(decisión explícita del usuario); sin migraciones (no hay cambio de
+esquema); R1.5 en RULES pasa a "serie inmutable en su totalidad"; la
+secuencia PL-B1 no se ve afectada (la regeneración de planes no toca la
+entidad Series).

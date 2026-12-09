@@ -36,8 +36,8 @@ class SeriesIn(StrictIn):
     max_chapters_per_season: int | None = Field(default=None, ge=1)
 
 
-class SeriesUpdateIn(StrictIn):
-    name: str | None = Field(default=None, min_length=1, max_length=200)
+class SeriesIn(StrictIn):
+    name: str = Field(min_length=1, max_length=200)
     bible: dict | None = None
     max_chapters_per_season: int | None = Field(default=None, ge=1)
 
@@ -250,7 +250,7 @@ class ApproveOutcome(BaseModel):
 
 
 __all__ = [
-    "SeriesIn", "SeriesUpdateIn", "SeriesOut",
+    "SeriesIn", "SeriesOut",
     "SeriesHintsIn", "SeriesGenerateIn", "SeriesApprovalIn",
     "SeriesProposalOut", "SeriesCreatedOut",
     "SeasonIn", "SeasonOut",

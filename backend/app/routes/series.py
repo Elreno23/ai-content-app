@@ -1,15 +1,15 @@
-"""Router de Series (CRUD + flujo de definición por LLM, DEC-049).
+"""Router de Series (creación/consulta + flujo de definición por LLM, DEC-049).
 
-CRUD: el router es el límite de la transacción (DEC-043). El flujo de
-definición: POST /generate = propuesta SIN estado (solo LLM + validación);
-POST /define = aprobación que crea la serie en una transacción del servicio.
-La biblia es write-once (DEC-048/R1.5): PATCH con bible -> 422.
+La serie es completamente inmutable desde su creación (DEC-051): NO existe
+operación de actualización (sin PATCH). El flujo de definición: POST /generate
+= propuesta SIN estado (solo LLM + validación); POST /define = aprobación que
+crea la serie en una transacción del servicio.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NarrativeStateError, NotFoundError
+from app.core.exceptions import NotFoundError
 from app.db.connection import get_db
 from app.dependencies import get_series_service
 from app.repositories.series_repository import SeriesRepository
@@ -22,7 +22,6 @@ from app.schemas.api_models import (
     SeriesIn,
     SeriesOut,
     SeriesProposalOut,
-    SeriesUpdateIn,
 )
 from app.services.narrative.series_service import SeriesService
 
@@ -92,37 +91,6 @@ async def get_series(
     series = await repo.get(series_id)
     if series is None:
         raise NotFoundError(f"La serie {series_id} no existe.")
-    return series
-
-
-@router.patch("/{series_id}", response_model=SeriesOut)
-async def update_series(
-    series_id: int,
-    body: SeriesUpdateIn,
-    repo: SeriesRepository = Depends(_repo),
-    db: AsyncSession = Depends(get_db),
-) -> SeriesOut:
-    if body.name is None and body.bible is None and body.max_chapters_per_season is None:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="PATCH sin campos: incluya al menos un campo a modificar.",
-        )
-    if body.bible is not None:
-        # Identidad narrativa write-once (DEC-048/R1.5): la biblia se fija
-        # al crear la serie (manual o vía propuesta aprobada) y no se edita.
-        raise NarrativeStateError(
-            "La biblia es write-once (DEC-048): no puede modificarse "
-            "mediante PATCH una vez creada la serie."
-        )
-    series = await repo.update(
-        series_id,
-        name=body.name,
-        bible=body.bible,
-        max_chapters_per_season=body.max_chapters_per_season,
-    )
-    if series is None:
-        raise NotFoundError(f"La serie {series_id} no existe.")
-    await db.commit()
     return series
 
 

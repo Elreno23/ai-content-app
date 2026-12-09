@@ -31,8 +31,9 @@ def test_series_crud_and_404(client):
     r = tc.get("/series")
     assert r.status_code == 200 and len(r.json()) == 1
 
+    # la serie es inmutable (DEC-051): sin PATCH, el método no existe
     r = tc.patch(f"/series/{sid}", json={"name": "Modificada"})
-    assert r.status_code == 200 and r.json()["name"] == "Modificada"
+    assert r.status_code == 405
 
     r = tc.delete(f"/series/{sid}")
     assert r.status_code == 204
