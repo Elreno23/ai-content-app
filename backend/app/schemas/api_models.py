@@ -99,7 +99,6 @@ class SeasonOut(Out):
 class ChapterIn(StrictIn):
     number: int | None = Field(default=None, ge=1)  # None = siguiente disponible
     title: str | None = Field(default=None, max_length=200)
-    logline: str | None = None
 
 
 class ChapterOut(Out):
@@ -107,7 +106,6 @@ class ChapterOut(Out):
     season_id: int
     number: int
     title: str | None
-    logline: str | None
     summary: str | None
     narrative_status: str
     visual_status: str
@@ -227,13 +225,28 @@ class GenerationOut(Out):
 
 # --- Resultados de flujo ---
 
+class EventProposalOut(Out):
+    """Propuesta de evento validada (DEC-052): la retiene el frontend hasta
+    la aprobación narrativa; referencias por nombre, como el LLM las emite."""
+    type: str
+    description: str
+    characters: list[str] = []
+    location: str | None = None
+
+
 class DevelopResultOut(Out):
     """Resultado de POST /chapters/{id}/develop."""
-    warnings: list[str]
+    proposals: list[EventProposalOut] = []
+
+
+class ApproveNarrativeIn(StrictIn):
+    """Propuestas de eventos retenidas por el frontend desde el develop."""
+    proposals: list[EventProposalOut] = []
 
 
 class ApproveNarrativeResultOut(Out):
     """Resultado de POST /chapters/{id}/approve-narrative."""
+    events_created: int
     rolling_summary: str | None
 
 
@@ -259,6 +272,7 @@ __all__ = [
     "CharacterIn", "CharacterOut", "LocationIn", "LocationOut",
     "EventOut", "WorldStateSnapshotOut", "RollingSummaryOut",
     "ShotIn", "ShotOut", "DispatchIn", "GenerationOut",
-    "DevelopResultOut", "ApproveNarrativeResultOut",
+    "DevelopResultOut", "ApproveNarrativeResultOut", "EventProposalOut",
+    "ApproveNarrativeIn",
     "DevelopOutcome", "ApproveOutcome",
 ]

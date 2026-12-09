@@ -36,7 +36,6 @@ class Chapter(Base):
     )
     number: Mapped[int] = mapped_column(nullable=False)
     title: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    logline: Mapped[str | None] = mapped_column(Text, nullable=True)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     narrative_status: Mapped[str] = mapped_column(
         String(50), nullable=False, default="planned", server_default="planned", index=True

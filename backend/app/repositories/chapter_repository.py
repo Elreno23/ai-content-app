@@ -13,7 +13,6 @@ class BaseChapterRepository(ABC):
         season_id: int,
         number: int,
         title: str | None = None,
-        logline: str | None = None,
     ) -> Chapter:
         raise NotImplementedError
 
@@ -61,13 +60,11 @@ class ChapterRepository(BaseChapterRepository):
         season_id: int,
         number: int,
         title: str | None = None,
-        logline: str | None = None,
     ) -> Chapter:
         chapter = Chapter(
             season_id=season_id,
             number=number,
             title=title,
-            logline=logline,
         )
         self.db.add(chapter)
         await self.db.flush()

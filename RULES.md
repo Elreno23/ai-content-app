@@ -182,21 +182,21 @@ de capítulos (gracias al resumen rodante; ver `STATE_MODEL.md`).
 
 ## 6. Regla: validación (`propose_validate`)
 
-**[OBJETIVO]**
+**[EXISTE el mecanismo mínimo, DEC-052]**
 
 R6.1 — Toda propuesta de acontecimiento del LLM pasa por validación backend antes de
-persistirse (contrato: `ACTIONS_SCHEMA.json`).
+persistirse. [EXISTE]: `validate_proposals` (referencias a personajes/ubicaciones
+existentes) en develop; `materialize_events` crea los oficiales SOLO en
+approve_narrative (el estado oficial no se anticipa).
 
 R6.2 — La validación tiene dos niveles: **estructural** (schema: campos, tipos,
-longitudes) y **semántica de dominio** (referencias a personajes existentes, coherencia
-con el estado del mundo). El nivel semántico está parcialmente **[PENDIENTE]** de las
-decisiones abiertas del schema (taxonomía de tipos, mecanismo de referencias).
+longitudes — `chapter.schema.json` [EXISTE]) y **semántica de dominio**
+(referencias existentes [EXISTE]; coherencia con el estado del mundo, taxonomía
+de tipos [PENDIENTE]).
 
-R6.3 — El rechazo de propuestas usa el contrato de errores existente [EXISTE]
-(`LLMResponseError` para no-conformidad estructural; errores de dominio del mismo árbol
-`AppError` para semántica). Con la reubicación de propuestas (PL-E1, DEC-045),
-las rechazadas se conservan con estado y motivo (auditoría), no solo como warnings
-efímeros.
+R6.3 — Propuesta con referencias inexistentes: se descarta con un log simple y el
+proceso continúa con las válidas [EXISTE, DEC-052] — sin registros persistentes de
+rechazadas ni estructuras de informe (sustituye la conservación con estado y motivo).
 
 ## 7. Regla: independencia de la lógica de negocio
 

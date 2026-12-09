@@ -52,9 +52,9 @@ def test_season_and_chapter_crud_auto_number(client):
     assert s2["number"] == 2
 
     seid = s2["id"]
-    c1 = tc.post(f"/seasons/{seid}/chapters", json={"logline": "Primer capítulo"})
+    c1 = tc.post(f"/seasons/{seid}/chapters", json={})
     assert c1.status_code == 201 and c1.json()["number"] == 1
-    c2 = tc.post(f"/seasons/{seid}/chapters", json={"number": 3, "logline": "Tercero"})
+    c2 = tc.post(f"/seasons/{seid}/chapters", json={"number": 3})
     assert c2.json()["number"] == 3
 
     r = tc.get(f"/seasons/{seid}/chapters")
@@ -182,14 +182,19 @@ def test_develop_approve_full_flow(client):
     tc, fake_bridge, fake_provider = client
     sid = tc.post("/series", json={"name": "S"}).json()["id"]
     seid = tc.post(f"/series/{sid}/seasons", json={}).json()["id"]
-    cid = tc.post(f"/seasons/{seid}/chapters", json={"logline": "algo pasa"}).json()["id"]
+    cid = tc.post(f"/seasons/{seid}/chapters", json={}).json()["id"]
 
     r = tc.post(f"/chapters/{cid}/develop")
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["chapter"]["narrative_status"] == "narrative_complete"
-    assert body["result"]["warnings"] == []
+    # DEC-052: develop devuelve propuestas validadas, SIN eventos persistidos
+    proposals = body["result"]["proposals"]
+    assert len(proposals) == 1 and proposals[0]["type"] == "CHARACTER_ARRIVES"
     assert body["chapter"]["summary"].startswith("Resumen")
+
+    r = tc.get(f"/chapters/{cid}/events")
+    assert r.status_code == 200 and r.json() == []  # nada persistido aún
 
     r = tc.get(f"/chapters/{cid}/structure")
     assert r.status_code == 200, r.text
@@ -197,21 +202,21 @@ def test_develop_approve_full_flow(client):
     assert [s.number for s in structure.scenes] == [1, 2, 3, 4]
     assert [b.number for b in structure.scenes[0].beats] == [1, 2]
 
-    r = tc.get(f"/chapters/{cid}/events")
-    assert r.status_code == 200
-    events = r.json()
-    assert len(events) == 1 and events[0]["type"] == "CHARACTER_ARRIVES"
-
     # develop de nuevo debe fallar (422, estado incorrecto)
     r = tc.post(f"/chapters/{cid}/develop")
     assert r.status_code == 422
 
-    r = tc.post(f"/chapters/{cid}/approve-narrative")
+    # la aprobación recibe las propuestas y materializa los eventos oficiales
+    r = tc.post(f"/chapters/{cid}/approve-narrative", json={"proposals": proposals})
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["chapter"]["narrative_status"] == "narrative_approved"
+    assert body["result"]["events_created"] == 1
     assert body["result"]["rolling_summary"] == "Resumen rodante fake de la temporada."
     assert fake_provider.summary_calls == 1
+
+    events = tc.get(f"/chapters/{cid}/events").json()
+    assert len(events) == 1 and events[0]["type"] == "CHARACTER_ARRIVES"
 
     r = tc.get(f"/chapters/{cid}/snapshot")
     assert r.status_code == 200

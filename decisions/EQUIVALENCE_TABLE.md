@@ -162,6 +162,11 @@ con la migración 0010 (DROP TABLE series_definitions).
 | PL-C1 (versionado de planificaciones, fase independiente) | **Integrado en PL-B1** (gestión de planes aprobados + adaptación del futuro; sin versionado de propuestas) |
 | Secuencia PL A→B→C→D→E→F | A→B→D→E→F |
 
+DEC-052: `WorldStateService.persist_events` dividido en `validate_proposals`
+(devuelve válidas, sin persistir) + `materialize_events` (solo en approve).
+`EventRejection`/`EventsPersistenceResult` eliminados; PL-E1/event_proposals
+sustituidos por flujo stateless; `chapters.logline` eliminado (migración 0011).
+
 Con DEC-049/050 las definiciones de serie y las planificaciones de temporada
 no versionan propuestas: propuesta stateless en el frontend, persistencia
 solo de lo aprobado. Trazabilidad plan→capítulo: OPEN-15 (pendiente, se

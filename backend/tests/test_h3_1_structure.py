@@ -183,7 +183,7 @@ def test_create_and_get_chapter(fresh):
             seasons = SeasonRepository(session)
             series = await series_repo.create("S")
             season = await seasons.create(series.id, 1)
-            chapter = await chapters.create(season.id, 1, title="Piloto", logline="Juan cae")
+            chapter = await chapters.create(season.id, 1, title="Piloto")
             await session.commit()
             fetched = await chapters.get(chapter.id)
             assert fetched is not None
@@ -191,7 +191,6 @@ def test_create_and_get_chapter(fresh):
             assert fetched.narrative_status == "planned"
             assert fetched.visual_status == "not_started"
             assert fetched.title == "Piloto"
-            assert fetched.logline == "Juan cae"
     run(body())
 
 
@@ -204,9 +203,9 @@ def test_list_by_season_and_status(fresh):
             series = await series_repo.create("S")
             s1 = await seasons.create(series.id, 1)
             s2 = await seasons.create(series.id, 2)
-            await chapters.create(s1.id, 1, logline="a")
-            c2 = await chapters.create(s1.id, 2, logline="b")
-            await chapters.create(s2.id, 1, logline="c")
+            await chapters.create(s1.id, 1)
+            c2 = await chapters.create(s1.id, 2)
+            await chapters.create(s2.id, 1)
             await session.commit()
             await chapters.update_narrative_status(c2.id, "drafting")
             await session.commit()

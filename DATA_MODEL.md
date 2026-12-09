@@ -18,6 +18,9 @@
   definen en PL-B1 (trazabilidad: OPEN-15).
 - Los repositorios hacen `flush` sin commit; el commit es del servicio
   (una sesión = una transacción de negocio, rollback total ante fallo).
+- DEC-052: las propuestas de eventos se validan en develop (sin persistir)
+  y los eventos oficiales se materializan solo al aprobar la narrativa; el
+  snapshot y el resumen rodante se derivan de esos eventos.
 - La validación backend (`propose_validate`) es la única puerta de entrada al
   estado del mundo.
 
@@ -31,8 +34,8 @@
   completamente inmutable tras su creación** (DEC-051): name/bible/
   max_chapters sin operación de actualización (sin PATCH).
 - **`seasons`**: numeración única por serie; FK CASCADE.
-- **`chapters`**: numeración única por temporada; `logline`; `summary`
-  (persistida en develop — DEC-021); **dos ejes de estado** con CHECK:
+- **`chapters`**: numeración única por temporada; `summary`
+  (persistida en develop — DEC-021; sin logline desde DEC-052); **dos ejes de estado** con CHECK:
   `narrative_status IN (planned, drafting, narrative_complete,
   narrative_approved)` e `visual_status IN (not_started, visualizing,
   visual_complete)`; índice sobre el eje narrativo.

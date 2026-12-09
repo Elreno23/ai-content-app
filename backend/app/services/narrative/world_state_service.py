@@ -2,9 +2,10 @@
 
 Decisiones aprobadas (ARCHITECTURE_DECISIONS §12): P1 convención abierta de
 tipos; P2 referencia por nombre resuelta a FK al persistir; P3 rechazo parcial;
-P9 el LLM no crea entidades; P10 snapshot híbrido sin llamada LLM extra; eventos
-en la misma llamada del capítulo y persistidos en develop_chapter; snapshot y
-resumen rodante solo al aprobar.
+P9 el LLM no crea entidades; P10 snapshot híbrido sin llamada LLM extra.
+DEC-052: el desarrollo VALIDA las propuestas (sin persistir nada); los
+eventos oficiales se materializan solo en approve_narrative, junto con el
+snapshot y el resumen rodante.
 """
 
 import logging
@@ -27,39 +28,6 @@ from app.core.logging import log_event
 logger = logging.getLogger(__name__)
 
 
-class EventRejection:
-    def __init__(self, proposal: EventProposal, reasons: list[str]) -> None:
-        self.proposal = proposal
-        self.reasons = reasons
-
-    def to_dict(self) -> dict:
-        return {
-            "proposal": self.proposal.model_dump(),
-            "reasons": self.reasons,
-        }
-
-
-class EventsPersistenceResult:
-    def __init__(self, events: list[Event], rejected: list[EventRejection]) -> None:
-        self.events = events
-        self.rejected = rejected
-
-    def to_dict(self) -> dict:
-        return {
-            "persisted": [
-                {
-                    "id": e.id,
-                    "type": e.type,
-                    "description": e.description,
-                    "characters": [c.name for c in e.characters],
-                    "location": e.location.name if e.location else None,
-                }
-                for e in self.events
-            ],
-            "rejected": [r.to_dict() for r in self.rejected],
-        }
-
-
 class WorldStateService:
     def __init__(
         self, db: AsyncSession, llm_provider: BaseAIProvider
@@ -71,48 +39,78 @@ class WorldStateService:
         self.event_repo = EventRepository(db)
         self.world_state_repo = WorldStateRepository(db)
 
-    async def persist_events(
+    async def validate_proposals(
         self, chapter: Chapter, series_id: int, proposals: list[EventProposal]
-    ) -> EventsPersistenceResult:
-        """Valida cada propuesta (P3: rechazo parcial) y persiste las válidas.
+    ) -> list[EventProposal]:
+        """Valida referencias y devuelve SOLO las propuestas válidas (DEC-052).
 
-        Rechazo si: personajes/ubicación referenciados no existen en la serie
-        (P9: el LLM no crea entidades).
+        Rechazo (simple, sin estructuras): si un personaje o ubicación
+        referenciados no existen en la serie (P9: el LLM no crea entidades),
+        se descarta esa propuesta con un log y el proceso continúa.
         """
-        events: list[Event] = []
-        rejected: list[EventRejection] = []
+        valid: list[EventProposal] = []
         for proposal in proposals:
             reasons: list[str] = []
-            characters: list[Character] = []
             for name in proposal.characters:
-                character = await self.character_repo.find_by_name(series_id, name)
-                if character is None:
+                if await self.character_repo.find_by_name(series_id, name) is None:
                     reasons.append(f"character inexistente: '{name}'")
-                else:
-                    characters.append(character)
-            location_id = None
-            if proposal.location is not None:
-                location = await self.location_repo.find_by_name(
-                    series_id, proposal.location
-                )
-                if location is None:
-                    reasons.append(f"location inexistente: '{proposal.location}'")
-                else:
-                    location_id = location.id
+            if proposal.location is not None and await self.location_repo.find_by_name(
+                series_id, proposal.location
+            ) is None:
+                reasons.append(f"location inexistente: '{proposal.location}'")
             if reasons:
                 log_event(
                     "validation.rejected", level=logging.WARNING,
                     kind="event.proposal", proposed_name=proposal.type,
                     reason="; ".join(reasons), chapter_id=chapter.id,
                 )
-                rejected.append(EventRejection(proposal, reasons))
                 continue
-            event = await self.event_repo.create(
-                chapter.id, proposal.type, proposal.description,
-                location_id, characters,
-            )
-            events.append(event)
-        return EventsPersistenceResult(events, rejected)
+            valid.append(proposal)
+        return valid
+
+    async def materialize_events(
+        self, chapter: Chapter, series_id: int, proposals: list[EventProposal]
+    ) -> list[Event]:
+        """Crea los eventos OFICIALES de una propuesta ya validada.
+
+        Solo se invoca desde approve_narrative (DEC-052): el estado oficial
+        del mundo se incorpora tras la aprobación narrativa, nunca antes.
+        """
+        events: list[Event] = []
+        for proposal in proposals:
+            characters: list[Character] = []
+            for name in proposal.characters:
+                character = await self.character_repo.find_by_name(series_id, name)
+                if character is None:
+                    reasons = f"character inexistente: '{name}'"
+                    log_event(
+                        "validation.rejected", level=logging.WARNING,
+                        kind="event.materialize", proposed_name=proposal.type,
+                        reason=reasons, chapter_id=chapter.id,
+                    )
+                    break
+                characters.append(character)
+            else:
+                location_id = None
+                if proposal.location is not None:
+                    location = await self.location_repo.find_by_name(
+                        series_id, proposal.location
+                    )
+                    if location is None:
+                        log_event(
+                            "validation.rejected", level=logging.WARNING,
+                            kind="event.materialize", proposed_name=proposal.type,
+                            reason=f"location inexistente: '{proposal.location}'",
+                            chapter_id=chapter.id,
+                        )
+                        continue
+                    location_id = location.id
+                event = await self.event_repo.create(
+                    chapter.id, proposal.type, proposal.description,
+                    location_id, characters,
+                )
+                events.append(event)
+        return events
 
     async def freeze_chapter_state(self, chapter_id: int) -> dict:
         """Snapshot híbrido (P10): mecánico derivado de datos + ancla narrativa.

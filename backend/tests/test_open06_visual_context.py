@@ -76,7 +76,7 @@ async def _seed_world(session) -> int:
     season = Season(series_id=series.id, number=1)
     session.add(season)
     await session.flush()
-    chapter = Chapter(season_id=season.id, number=1, logline="Logline del cap 1")
+    chapter = Chapter(season_id=season.id, number=1)
     session.add(chapter)
     await session.flush()
     for name in ("Juan", "Andres"):
@@ -124,9 +124,6 @@ def test_scene_location_and_beat_characters_persisted(fresh):
                 select(Beat).where(Beat.scene_id == scenes[2].id).order_by(Beat.number)
             )).all()
             assert sorted(c.name for c in beats_sc3[0].characters) == ["Andres", "Juan"]
-            warnings = " | ".join(result.warnings)
-            assert "location inexistente: 'CocinaInexistente'" in warnings
-            assert "character inexistente: 'Fantasma'" in warnings
     run(body())
 
 

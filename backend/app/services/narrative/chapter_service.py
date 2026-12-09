@@ -33,10 +33,8 @@ from app.schemas.parsers.chapter_parser import (
 )
 from app.services.ai.base_ai import BaseAIProvider
 from app.services.narrative.context_builder import ContextBuilder
-from app.services.narrative.world_state_service import (
-    EventsPersistenceResult,
-    WorldStateService,
-)
+from app.schemas.parsers.chapter_parser import EventProposal
+from app.services.narrative.world_state_service import WorldStateService
 
 logger = logging.getLogger(__name__)
 
@@ -47,10 +45,10 @@ if TYPE_CHECKING:
 @dataclass
 class ChapterDevelopmentResult:
     chapter: "Chapter"
-    events: EventsPersistenceResult | None = None
+    proposals: list[EventProposal] = field(default_factory=list)
     rolling_summary: str | None = None
     snapshot: dict | None = None
-    warnings: list[str] = field(default_factory=list)
+    events_created: int = 0
 
 
 class ChapterService:
@@ -84,7 +82,10 @@ class ChapterService:
                 resolve_warnings = await self._persist_structure(
                     chapter, structure, season.series_id
                 )
-                events_result = await self.world_state.persist_events(
+                # DEC-052: el desarrollo NO persiste eventos; valida las
+                # propuestas y las devuelve para que el frontend las retenga
+                # hasta la aprobación narrativa.
+                proposals = await self.world_state.validate_proposals(
                     chapter, season.series_id, structure.events
                 )
                 from_state = chapter.narrative_status
@@ -98,19 +99,13 @@ class ChapterService:
                 tx_rollback("chapter", chapter.id, "chapter.develop",
                             error=type(e).__name__)
                 raise
-            warnings = resolve_warnings + [
-                f"evento rechazado ({r.proposal.type}): {'; '.join(r.reasons)}"
-                for r in events_result.rejected
-            ]
             op.add(status=chapter.narrative_status,
-                   events_persisted=len(events_result.events),
-                   events_rejected=len(events_result.rejected),
-                   warnings=len(warnings))
-            return ChapterDevelopmentResult(
-                chapter=chapter, events=events_result, warnings=warnings
-            )
+                   proposals=len(proposals))
+            return ChapterDevelopmentResult(chapter=chapter, proposals=proposals)
 
-    async def approve_narrative(self, chapter_id: int) -> ChapterDevelopmentResult:
+    async def approve_narrative(
+        self, chapter_id: int, proposals: list[EventProposal] | None = None
+    ) -> ChapterDevelopmentResult:
         with log_op("chapter.approve", chapter_id=chapter_id, level=logging.INFO) as op:
             chapter = await self.chapter_repo.get(chapter_id)
             if chapter is None:
@@ -121,8 +116,16 @@ class ChapterService:
                     f"(estado actual: '{chapter.narrative_status}')."
                 )
             try:
-                snapshot = await self.world_state.freeze_chapter_state(chapter_id)
                 season = await self.season_repo.get(chapter.season_id)
+                # DEC-052: los eventos oficiales se incorporan AQUÍ, tras la
+                # aprobación; revalidación por si el catálogo cambió.
+                valid = await self.world_state.validate_proposals(
+                    chapter, season.series_id, proposals or []
+                )
+                events = await self.world_state.materialize_events(
+                    chapter, season.series_id, valid
+                )
+                snapshot = await self.world_state.freeze_chapter_state(chapter_id)
                 rolling = await self.world_state.update_rolling_summary(season.id, chapter)
                 from_state = chapter.narrative_status
                 chapter.narrative_status = "narrative_approved"
@@ -136,11 +139,17 @@ class ChapterService:
                             error=type(e).__name__)
                 raise
             op.add(status=chapter.narrative_status,
+                   events_created=len(events),
                    rolling_chars=len(rolling))
             return ChapterDevelopmentResult(
-                chapter=chapter, snapshot=snapshot, rolling_summary=rolling
+                chapter=chapter, snapshot=snapshot, rolling_summary=rolling,
+                events_created=len(events),
             )
-
+    '''REFACTORIZAR: CREAR CLASE: 
+    class NameResolution:
+    entity_id: int | None = None
+    warning: str | None = None'''
+    #EVITAMOS TUPLAS -> MAS LEGIBLE
     async def _resolve_name(
         self, series_id: int, kind: str, name: str | None
     ) -> tuple[int | None, str | None]:
@@ -206,13 +215,11 @@ class ChapterService:
         bible_text = ", ".join(
             f"{k}: {v}" for k, v in bible.items() if v is not None
         ) or "Sin biblia definida"
-        logline = context.get("chapter_logline") or "Sin logline definida"
         previous = context.get("previous_chapters") or []
         previous_text = (
             "\n".join(
-                f"[Capítulo {ch['number']}] {ch['logline']}"
+                f"[Capítulo {ch['number']}] {ch.get('summary') or '(sin resumen)'}"
                 for ch in previous
-                if ch.get("logline")
             )
             or "Este es el primer capítulo de la temporada."
         )
@@ -230,11 +237,18 @@ el capítulo {context.get('chapter_number')} de la temporada {context.get('seaso
 BIBLIA DE LA SERIE:
 {bible_text}
 
-CAPÍTULOS ANTERIORES DE LA TEMPORADA:
+HISTORIA HASTA AHORA (resúmenes de los capítulos anteriores):
 {previous_text}
 
-LOGLINE DE ESTE CAPÍTULO (lo que debe ocurrir):
-{logline}
+TIENES LIBERTAD CREATIVA TOTAL para inventar los acontecimientos, conflictos
+y situaciones de este capítulo, manteniendo la coherencia con la biblia y la
+continuidad de lo anterior.
+
+RESTRICCIONES ABSOLUTAS:
+- NO puedes crear personajes nuevos: usa SOLO estos personajes existentes:
+  {existing_characters}
+- NO puedes crear ubicaciones nuevas: usa SOLO estas ubicaciones existentes:
+  {existing_locations}
 
 REGLAS DE NARRATIVA:
 - Escribe en tiempo presente y describe acciones físicas inmediatas y concretas.

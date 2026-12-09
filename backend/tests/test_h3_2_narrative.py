@@ -169,7 +169,7 @@ def test_parser_rejects_short_content():
 async def _seed_series_season_chapter(session) -> int:
     series = await SeriesRepository(session).create("S")
     season = await SeasonRepository(session).create(series.id, 1)
-    chapter = await ChapterRepository(session).create(season.id, 1, logline="Logline del cap 1")
+    chapter = await ChapterRepository(session).create(season.id, 1)
     await session.commit()
     return chapter.id
 
@@ -282,15 +282,14 @@ def test_context_builder_assembles_structure_context(fresh):
                 "Mi Serie", bible={"tone": "drama"}, max_chapters_per_season=20
             )
             season = await SeasonRepository(session).create(series.id, 1)
-            await ChapterRepository(session).create(season.id, 1, logline="Logline uno")
-            ch2 = await ChapterRepository(session).create(season.id, 2, logline="Logline dos")
+            await ChapterRepository(session).create(season.id, 1)
+            ch2 = await ChapterRepository(session).create(season.id, 2)
             await session.commit()
             context = await ContextBuilder(session).build_chapter_context(ch2.id)
             assert context["series_name"] == "Mi Serie"
             assert context["bible"] == {"tone": "drama"}
-            assert context["chapter_logline"] == "Logline dos"
             assert context["previous_chapters"] == [
-                {"number": 1, "logline": "Logline uno", "narrative_status": "planned"}
+                {"number": 1, "title": None, "summary": None, "narrative_status": "planned"}
             ]
             assert context["chapter_number"] == 2
     run(body())
@@ -311,8 +310,10 @@ def test_develop_chapter_persists_and_transitions(fresh):
             assert [s.number for s in scenes] == [1, 2, 3, 4]
             beats = await BeatRepository(session).list_by_scene(scenes[0].id)
             assert [b.number for b in beats] == [1, 2]
-            assert "LOGLINE" in provider.last_prompt
-            assert "Logline del cap 1" in provider.last_prompt
+            # DEC-052: prompt sin logline; libertad creativa + restricciones
+            assert "LOGLINE" not in provider.last_prompt
+            assert "LIBERTAD CREATIVA" in provider.last_prompt
+            assert "NO puedes crear personajes nuevos" in provider.last_prompt
     run(body())
 
 

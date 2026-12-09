@@ -16,7 +16,9 @@ from app.repositories.chapter_repository import ChapterRepository
 from app.repositories.event_repository import EventRepository
 from app.repositories.world_state_repository import WorldStateRepository
 from app.repositories.season_repository import SeasonRepository
+from app.schemas.parsers.chapter_parser import EventProposal
 from app.schemas.api_models import (
+    ApproveNarrativeIn,
     ApproveNarrativeResultOut,
     ApproveOutcome,
     ChapterIn,
@@ -25,6 +27,7 @@ from app.schemas.api_models import (
     DevelopResultOut,
     DevelopOutcome,
     EventOut,
+    EventProposalOut,
     RollingSummaryOut,
     WorldStateSnapshotOut,
 )
@@ -51,7 +54,7 @@ async def create_chapter(
     if season is None:
         raise NotFoundError(f"La temporada {season_id} no existe.")
     number = body.number or await chapter_repo.next_number(season_id)
-    chapter = await chapter_repo.create(season_id, number, body.title, body.logline)
+    chapter = await chapter_repo.create(season_id, number, body.title)
     await db.commit()
     return chapter
 
@@ -98,7 +101,9 @@ async def develop_chapter(
     result = await service.develop_chapter(chapter_id)
     return DevelopOutcome(
         chapter=result.chapter,
-        result=DevelopResultOut(warnings=result.warnings),
+        result=DevelopResultOut(
+            proposals=[EventProposalOut.model_validate(p) for p in result.proposals]
+        ),
     )
 
 
@@ -107,12 +112,20 @@ async def develop_chapter(
 )
 async def approve_narrative(
     chapter_id: int,
+    body: ApproveNarrativeIn | None = None,
     service: ChapterService = Depends(get_chapter_service),
 ) -> ApproveOutcome:
-    result = await service.approve_narrative(chapter_id)
+    proposals_in = (body.proposals if body else []) or []
+    result = await service.approve_narrative(
+        chapter_id,
+        proposals=[EventProposal.model_validate(p.model_dump()) for p in proposals_in] or None,
+    )
     return ApproveOutcome(
         chapter=result.chapter,
-        result=ApproveNarrativeResultOut(rolling_summary=result.rolling_summary),
+        result=ApproveNarrativeResultOut(
+            events_created=result.events_created,
+            rolling_summary=result.rolling_summary,
+        ),
     )
 
 

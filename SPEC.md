@@ -87,10 +87,12 @@ Detalles y garantías: `DATA_MODEL.md`.
 develop_chapter(chapter_id):
   valida 'planned' → ContextBuilder → Ollama (una llamada, ~8-13 min)
   → ChapterStructure validada (4-6 escenas × 2-5 beats + events ≤12)
-  → flush escenas/beats/eventos → narrative_status='narrative_complete'
-  → commit (rollback total ante fallo)
-approve_narrative(chapter_id):   [humano]
-  freeze snapshot → resumen rodante encadenado → narrative_approved
+  → flush escenas/beats → valida propuestas de eventos (refs)
+  → narrative_status='narrative_complete' → commit (rollback total)
+  → respuesta incluye las propuestas válidas (el frontend las retiene)
+approve_narrative(chapter_id, {proposals?}):   [humano]
+  revalida propuestas → crea eventos oficiales → freeze snapshot
+  → resumen rodante encadenado → narrative_approved
 create_shot(beat_id):            [requiere narrative_approved]
   → visual_status='visualizing'
 dispatch_shot(shot_id):
@@ -215,12 +217,13 @@ resumen rodante; las reglas actuales de escenas/beats/estructura JSON se
 conservan; sin duplicar responsabilidades de `ContextBuilder`,
 `ChapterService` ni repositorios.
 
-**E. Gestión de propuestas de eventos** — separar las propuestas del LLM de
-los acontecimientos oficiales: las propuestas se guardan durante el desarrollo
-narrativo; las aceptadas se convierten en eventos oficiales tras la aprobación
-narrativa, actualizando snapshot y resumen rodante con los aceptados
-(corresponde a la reubicación `event_proposals` ya aprobada). **Las
-rechazadas se conservan con estado y motivo** (DEC-045).
+**E. Gestión de propuestas de eventos** — **[EXISTE, DEC-052]**: sin tabla
+de propuestas (reemplaza `event_proposals`); el desarrollo valida referencias
+y devuelve las propuestas válidas al frontend (stateless); la aprobación
+narrativa las revalida y materializa los eventos oficiales, y el snapshot y
+resumen rodante se derivan de ellos. Rechazadas: log simple y descarte. El
+desarrollo de capítulos es dinámico sin logline (migración 0011); PL-B1
+añadirá el arco de temporada al contexto.
 
 **F. Revisión e integración de la API** — revisar los contratos y endpoints
 afectados por PL-A1, PL-B1, PL-D1 y PL-E1; comprobar coherencia entre

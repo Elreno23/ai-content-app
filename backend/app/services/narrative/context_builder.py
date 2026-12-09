@@ -1,6 +1,6 @@
 """ContextBuilder (H3.3): ensambla el contexto del LLM.
 
-v2: biblia + loglines de capítulos anteriores + logline del capítulo propio +
+v3: biblia + resúmenes de capítulos anteriores +
 resumen rodante disponible (temporada actual, o final de la anterior si esta
 aún no tiene) + snapshot más reciente de la serie + fichas de personajes.
 Solo lectura: nunca muta la base de datos ni llama al LLM.
@@ -41,7 +41,8 @@ class ContextBuilder:
         previous = [
             {
                 "number": ch.number,
-                "logline": ch.logline,
+                "title": ch.title,
+                "summary": ch.summary,
                 "narrative_status": ch.narrative_status,
             }
             for ch in previous_rows
@@ -72,7 +73,6 @@ class ContextBuilder:
             "max_chapters_per_season": series.max_chapters_per_season,
             "season_number": season.number,
             "chapter_number": chapter.number,
-            "chapter_logline": chapter.logline,
             "previous_chapters": previous,
             "characters": characters,
             "locations": locations,

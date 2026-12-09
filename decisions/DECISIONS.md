@@ -1250,3 +1250,45 @@ aprobado y lo persistido.
 esquema); R1.5 en RULES pasa a "serie inmutable en su totalidad"; la
 secuencia PL-B1 no se ve afectada (la regeneración de planes no toca la
 entidad Series).
+
+
+---
+
+## DEC-052 Capítulos dinámicos sin logline y eventos solo tras la aprobación narrativa [APROBADA — decisión del usuario, implementada; sustituye DEC-031/033 (eventos en develop), PL-E1/event_proposals (flujo stateless) y OPEN-13 (rechazadas conservadas)]
+
+**Decisiones aprobadas.**
+1. **Desarrollo de capítulos dinámico**: el LLM recibe biblia, resumen
+   acumulado, personajes y ubicaciones existentes y el contexto histórico
+   (resúmenes de capítulos anteriores; el arco de temporada llegará con
+   PL-B1), con libertad creativa total para los acontecimientos — restringido
+   a NO crear personajes ni ubicaciones nuevos. El concepto de `logline`
+   desaparece de generación, planificación y modelo (migración 0011: DROP
+   COLUMN, 4 valores de prueba perdidos con confirmación del usuario). El
+   título se genera como parte del desarrollo (ya existía).
+2. **Eventos: validación en develop, persistencia en approve.**
+   - `WorldStateService.validate_proposals`: comprueba referencias; si una
+     propuesta contiene un personaje/ubicación inexistente se descarta con
+     un log simple y el proceso continúa. Sin estructuras de informe.
+   - `develop_chapter` NO persiste eventos: devuelve las propuestas válidas
+     en la respuesta (el frontend las retiene — stateless, como series y
+     planes).
+   - `approve_narrative(chapter_id, proposals?)`: revalida (el catálogo pudo
+     cambiar), materializa los eventos oficiales y DESPUÉS congela snapshot
+     y resumen rodante (que se derivan de esos eventos). Body opcional:
+     aprobar sin propuestas = capítulo sin eventos.
+3. **Fuera `EventRejection` y `EventsPersistenceResult`** (no se devuelve
+   informe de aceptación/rechazo, no se persisten rechazadas — sustituye
+   OPEN-13). `freeze_chapter_state` y `update_rolling_summary` no cambian
+   (leen los eventos ya creados en la misma transacción de aprobación).
+
+**Motivo.** Coherencia con DEC-049: solo lo aprobado se persiste; el
+desarrollo no debe anticipar el estado oficial de la serie. La continuidad
+viene de los resúmenes (DEC-021 gana rol) y del arco (PL-B1).
+
+**Consecuencias.** Las propuestas retenidas por el frontend pueden perderse
+→ aprobar sin eventos (o no poder aprobar con eventos); la revalidación en
+approve descarta propuestas cuyas referencias dejaron de existir; el prompt
+de desarrollo ya no contiene la sección LOGLINE e incorpora restricciones
+explícitas de no-creación; PL-B1 ajusta su diseño (planifica con
+number+title, sin loglines; el arco entra en el contexto del develop);
+R6/RULES y SPEC actualizados; `test_alembic_baseline` head → 0011.
