@@ -16,7 +16,6 @@ from app.core.exceptions import NarrativeStateError, NotFoundError
 from app.core.logging import log_op, tx_commit, tx_rollback
 from app.models.season import Season
 from app.repositories.season_repository import SeasonRepository
-from app.repositories.series_repository import SeriesRepository
 from app.schemas.parsers.planning_parser import SeasonPlanStructure
 from app.services.ai.base_ai import BaseAIProvider
 from app.services.narrative.context_builder import ContextBuilder
@@ -29,7 +28,6 @@ class SeasonService:
         self.db = db
         self.provider = llm_provider
         self.season_repo = SeasonRepository(db)
-        self.series_repo = SeriesRepository(db)
         self.context_builder = ContextBuilder(db)
 
     async def generate_season_plan(self, season_id: int, hints: dict | None = None):

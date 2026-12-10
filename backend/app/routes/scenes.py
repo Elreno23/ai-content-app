@@ -7,7 +7,7 @@ from app.core.exceptions import NotFoundError
 from app.db.connection import get_db
 from app.repositories.beat_repository import BeatRepository
 from app.repositories.scene_repository import SceneRepository
-from app.schemas.api_models import BeatOut, SceneOut, SceneWithBeatsOut
+from app.schemas.api_models import BeatOut, SceneOut
 
 scenes_router = APIRouter(prefix="/scenes", tags=["scenes"])
 beats_router = APIRouter(prefix="/beats", tags=["beats"])
@@ -30,14 +30,6 @@ async def list_scene_beats(
         raise NotFoundError(f"La escena {scene_id} no existe.")
     scenes_beats = await BeatRepository(db).list_by_scene(scene_id)
     return scenes_beats
-
-@scenes_router.get("/{scene_id}/full", response_model=SceneWithBeatsOut)
-async def get_scene_full(scene_id: int, db: AsyncSession = Depends(get_db)):
-    scene = await SceneRepository(db).get(scene_id)
-    if scene is None:
-        raise NotFoundError(f"La escena {scene_id} no existe.")
-    return scene
-
 
 @beats_router.get("/{beat_id}", response_model=BeatOut)
 async def get_beat(beat_id: int, db: AsyncSession = Depends(get_db)) -> BeatOut:

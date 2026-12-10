@@ -6,8 +6,12 @@ operación de actualización (sin PATCH). El flujo de definición: POST /generat
 crea la serie en una transacción del servicio.
 """
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.chapter import Chapter
+from app.models.season import Season
 
 from app.core.exceptions import NotFoundError
 from app.db.connection import get_db
@@ -100,6 +104,25 @@ async def delete_series(
     repo: SeriesRepository = Depends(_repo),
     db: AsyncSession = Depends(get_db),
 ) -> None:
+    if await repo.get(series_id) is None:
+        raise NotFoundError(f"La serie {series_id} no existe.")
+    # Protección de integridad histórica (DEC-054): si alguna temporada
+    # tiene capítulos desarrollados/aprobados, la serie no se elimina
+    # (arrastraría en cascada todo el contenido narrativo y audiovisual).
+    has_content = await db.scalar(
+        select(func.count(Chapter.id))
+        .join(Season, Chapter.season_id == Season.id)
+        .where(
+            Season.series_id == series_id,
+            Chapter.narrative_status != "planned",
+        )
+    )
+    if has_content:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="La serie tiene contenido desarrollado y no puede "
+                   "eliminarse (integridad histórica).",
+        )
     if not await repo.delete(series_id):
         raise NotFoundError(f"La serie {series_id} no existe.")
     await db.commit()

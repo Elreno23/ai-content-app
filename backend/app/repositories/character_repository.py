@@ -30,11 +30,6 @@ class BaseCharacterRepository(ABC):
     async def list_by_series(self, series_id: int) -> list[Character]:
         raise NotImplementedError
 
-    @abstractmethod
-    async def delete(self, character_id: int) -> bool:
-        raise NotImplementedError
-
-
 class CharacterRepository(BaseCharacterRepository):
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
@@ -77,10 +72,3 @@ class CharacterRepository(BaseCharacterRepository):
         )).all()
         
 
-    async def delete(self, character_id: int) -> bool:
-        character = await self.get(character_id)
-        if character is None:
-            return False
-        await self.db.delete(character)
-        await self.db.flush()
-        return True

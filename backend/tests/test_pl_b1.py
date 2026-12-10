@@ -135,16 +135,11 @@ def test_develop_door_requires_approved_arc(client):
     tc, _, _ = client
     fake = _plan_provider()
 
-    # con capítulo creado manualmente y sin arco: develop -> 422
+    # sin arco: develop-next rechaza (la puerta exige arco aprobado)
     sid, seid = _seed_series_season(tc)
-    cid = tc.post(f"/seasons/{seid}/chapters", json={}).json()["id"]
-    r = tc.post(f"/chapters/{cid}/develop")
+    r = tc.post(f"/seasons/{seid}/chapters/develop-next")
     assert r.status_code == 422, r.text
     assert "arco" in r.json()["detail"]
-
-    # develop-next también exige arco
-    r = tc.post(f"/seasons/{seid}/chapters/develop-next")
-    assert r.status_code == 422
 
     # aprobado el arco, el desarrollo dinámico funciona (título lo decide el LLM)
     app.dependency_overrides[deps.get_ollama_provider] = lambda: ChapterStructureProvider()
@@ -154,7 +149,7 @@ def test_develop_door_requires_approved_arc(client):
     assert r.status_code == 201, r.text
     body = r.json()
     assert body["chapter"]["narrative_status"] == "narrative_complete"
-    assert body["chapter"]["number"] == 2  # siguiente tras el capítulo manual
+    assert body["chapter"]["number"] == 1
 
 
 def test_regeneration_includes_developed_content(client):

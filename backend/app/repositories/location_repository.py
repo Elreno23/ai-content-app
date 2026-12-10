@@ -29,11 +29,6 @@ class BaseLocationRepository(ABC):
     async def list_by_series(self, series_id: int) -> list[Location]:
         raise NotImplementedError
 
-    @abstractmethod
-    async def delete(self, location_id: int) -> bool:
-        raise NotImplementedError
-
-
 class LocationRepository(BaseLocationRepository):
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
@@ -74,10 +69,3 @@ class LocationRepository(BaseLocationRepository):
         )).all()
         
 
-    async def delete(self, location_id: int) -> bool:
-        location = await self.get(location_id)
-        if location is None:
-            return False
-        await self.db.delete(location)
-        await self.db.flush()
-        return True

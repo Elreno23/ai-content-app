@@ -53,11 +53,20 @@ develop rechaza con 422 (OPEN-09).
 
 R1.5 — Una vez creada la serie (vía propuesta aprobada o manualmente), es
 **completamente inmutable**: no se puede modificar `name`, `bible` ni
-`max_chapters_per_season` (DEC-051). **NO existe operación de actualización
-de series**: PATCH sobre la ruta responde 405 (guard [EXISTE] verificado en
-suite). La HISTORIA sigue evolucionando por el flujo (eventos, personajes,
-relaciones, ubicaciones, capítulos planificados) — lo congelado son las
-reglas narrativas que dan coherencia, no su desarrollo.
+`max_chapters_per_season` (DEC-051); **NO existe operación de actualización
+de series** (PATCH → 405) [EXISTE]. El **catálogo de personajes y ubicaciones
+tampoco admite borrado físico** (DEC-054): sus DELETE responden 409 porque
+sus entidades pueden estar enlazadas a contenido aprobado cuyas relaciones
+históricas deben conservarse [EXISTE]. La HISTORIA sigue evolucionando por
+el flujo (eventos, personajes, relaciones, ubicaciones, capítulos nuevos) —
+lo congelado son las reglas narrativas que dan coherencia, no su desarrollo.
+
+R1.7 — **Protección de borrados destructivos (DEC-054)** [EXISTE]: los
+DELETE de capítulos/temporadas/series responden 409 si existe contenido
+desarrollado o aprobado (escenas, beats, generaciones, snapshots) que la
+cascada destruiría; solo lo `planned` (residuos de desarrollo fallido) es
+eliminable. `POST /chapters/{id}/develop` se conserva como vía de reintento
+de los capítulos `planned` que deja un fallo de LLM.
 
 ## 2. Regla: ciclo de vida del capítulo con finalización separada
 

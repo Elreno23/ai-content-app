@@ -7,6 +7,8 @@ de test).
 
 from app.schemas.api_models import ChapterStructureOut
 
+import app.dependencies as deps
+from app.main import app
 from tests.conftest import FakeProvider  # noqa: F401  (referencia para IDE)
 
 
@@ -25,6 +27,22 @@ ARC_API = {
     "climax": "Clímax del arco aprobado vía API del test.",
     "resolution": "Resolución del arco aprobado vía API del test.",
 }
+
+
+def _develop_next(tc, seid: int) -> int:
+    """Crea+desarrolla el siguiente capítulo vía API; devuelve su id."""
+    r = tc.post(f"/seasons/{seid}/chapters/develop-next")
+    assert r.status_code == 201, r.text
+    return r.json()["chapter"]["id"]
+
+
+class FailingChapterProvider(FakeProvider):
+    """FakeProvider que falla solo en generate_chapter_structure (reintento)."""
+
+    async def generate_chapter_structure(self, prompt: str):
+        from app.core.exceptions import LLMResponseError
+
+        raise LLMResponseError("fallo simulado para el test de reintento")
 
 
 def _approve_arc(tc, seid: int) -> None:
@@ -65,33 +83,62 @@ def test_season_and_chapter_crud_auto_number(client):
     assert s2["number"] == 2
 
     seid = s2["id"]
-    c1 = tc.post(f"/seasons/{seid}/chapters", json={})
-    assert c1.status_code == 201 and c1.json()["number"] == 1
-    c2 = tc.post(f"/seasons/{seid}/chapters", json={"number": 3})
-    assert c2.json()["number"] == 3
-
-    r = tc.get(f"/seasons/{seid}/chapters")
-    assert [c["number"] for c in r.json()] == [1, 3]
-    r = tc.get(f"/seasons/{seid}/chapters", ).json()
-    assert r[1]["narrative_status"] == "planned"
+    # DEC-054: la creación manual de capítulos ya no existe (POST -> 405);
+    # los capítulos nacen por desarrollo dinámico (develop-next).
+    r = tc.post(f"/seasons/{seid}/chapters", json={})
+    assert r.status_code == 405
+    assert tc.get(f"/seasons/{seid}/chapters").json() == []
 
     r = tc.post(f"/series/9999/seasons", json={})
     assert r.status_code == 404
     r = tc.post(f"/seasons/9999/chapters", json={})
-    assert r.status_code == 404
+    assert r.status_code == 405
 
 
-def test_chapter_delete(client):
+def test_develop_next_auto_number(client):
+    """develop-next asigna la numeración de la temporada (1, 2, ...)."""
     tc, _, _ = client
     sid = tc.post("/series", json={"name": "S"}).json()["id"]
     seid = tc.post(f"/series/{sid}/seasons", json={}).json()["id"]
     _approve_arc(tc, seid)
-    cid = tc.post(f"/seasons/{seid}/chapters", json={}).json()["id"]
+    c1 = _develop_next(tc, seid)
+    assert tc.get(f"/chapters/{c1}").json()["number"] == 1
+    c2 = _develop_next(tc, seid)
+    assert tc.get(f"/chapters/{c2}").json()["number"] == 2
+    r = tc.get(f"/seasons/{seid}/chapters")
+    assert [c["number"] for c in r.json()] == [1, 2]
 
+
+def test_chapter_delete_and_develop_retry(client):
+    """DEC-054: solo los 'planned' son eliminables. El fallo del LLM deja el
+    capítulo 'planned' persistido y POST /chapters/{id}/develop es su
+    vía de reintento (sin crear otro capítulo)."""
+    tc, _, fake_provider = client
+    sid = tc.post("/series", json={"name": "S"}).json()["id"]
+    seid = tc.post(f"/series/{sid}/seasons", json={}).json()["id"]
+    _approve_arc(tc, seid)
+
+    # develop-next con LLM roto: el capítulo queda 'planned' (commit previo)
+    app.dependency_overrides[deps.get_ollama_provider] = lambda: FailingChapterProvider()
+    r = tc.post(f"/seasons/{seid}/chapters/develop-next")
+    assert r.status_code == 502, r.text
+    chapters = tc.get(f"/seasons/{seid}/chapters").json()
+    cid = chapters[0]["id"]
+    assert chapters[0]["narrative_status"] == "planned"
+
+    # DELETE de un planned: 204
     r = tc.delete(f"/chapters/{cid}")
-    assert r.status_code == 204
-    assert r.content == b""  # 204 no lleva cuerpo
+    assert r.status_code == 204 and r.content == b""
     assert tc.get(f"/chapters/{cid}").status_code == 404
+
+    # reintento: restaurar el LLM sano y volver a pedir el capítulo
+    app.dependency_overrides[deps.get_ollama_provider] = lambda: fake_provider
+    cid2 = _develop_next(tc, seid)
+    # (ya desarrollado por develop-next) -> aprobar para bloquear el DELETE
+    r = tc.post(f"/chapters/{cid2}/approve-narrative", json={"proposals": []})
+    assert r.status_code == 200, r.text
+    r = tc.delete(f"/chapters/{cid2}")
+    assert r.status_code == 409
     assert tc.delete(f"/chapters/{cid}").status_code == 404
 
 
@@ -186,7 +233,7 @@ def test_world_reads_404_before_approve(client):
     sid = tc.post("/series", json={"name": "S"}).json()["id"]
     seid = tc.post(f"/series/{sid}/seasons", json={}).json()["id"]
     _approve_arc(tc, seid)
-    cid = tc.post(f"/seasons/{seid}/chapters", json={}).json()["id"]
+    cid = _develop_next(tc, seid)
     assert tc.get(f"/chapters/{cid}/snapshot").status_code == 404
     assert tc.get(f"/chapters/{cid}/rolling-summary").status_code == 404
     r = tc.get(f"/chapters/{cid}/events")
@@ -198,13 +245,14 @@ def test_develop_approve_full_flow(client):
     sid = tc.post("/series", json={"name": "S"}).json()["id"]
     seid = tc.post(f"/series/{sid}/seasons", json={}).json()["id"]
     _approve_arc(tc, seid)
-    cid = tc.post(f"/seasons/{seid}/chapters", json={}).json()["id"]
+    cid = _develop_next(tc, seid)
 
-    r = tc.post(f"/chapters/{cid}/develop")
-    assert r.status_code == 200, r.text
-    body = r.json()
+    # DEC-052: develop-next devuelve propuestas validadas, SIN eventos persistidos
+    dev = tc.post(f"/seasons/{seid}/chapters/develop-next")
+    assert dev.status_code == 201, dev.text
+    body = dev.json()
+    cid = body["chapter"]["id"]
     assert body["chapter"]["narrative_status"] == "narrative_complete"
-    # DEC-052: develop devuelve propuestas validadas, SIN eventos persistidos
     proposals = body["result"]["proposals"]
     assert len(proposals) == 1 and proposals[0]["type"] == "CHARACTER_ARRIVES"
     assert body["chapter"]["summary"].startswith("Resumen")
@@ -247,7 +295,7 @@ def test_shot_dispatch_poll_approve_flow(client):
     sid = tc.post("/series", json={"name": "S"}).json()["id"]
     seid = tc.post(f"/series/{sid}/seasons", json={}).json()["id"]
     _approve_arc(tc, seid)
-    cid = tc.post(f"/seasons/{seid}/chapters", json={}).json()["id"]
+    cid = _develop_next(tc, seid)
 
     # shot sobre capítulo no aprobado -> 422
     r = tc.post(f"/beats/9999/shots", json={})
@@ -295,3 +343,43 @@ def test_shot_dispatch_poll_approve_flow(client):
     # rechazar una generación no 'done' -> 422
     r = tc.post(f"/generations/{gen['id']}/reject")
     assert r.status_code == 422
+
+
+def test_catalog_deletion_rejected_409(client):
+    """DEC-054: el catálogo (characters/locations) no admite borrado físico."""
+    tc, _, _ = client
+    sid = tc.post("/series", json={"name": "S"}).json()["id"]
+    cid = tc.post(f"/series/{sid}/characters", json={"name": "Ana"}).json()["id"]
+    lid = tc.post(f"/series/{sid}/locations", json={"name": "Base"}).json()["id"]
+
+    r = tc.delete(f"/characters/{cid}")
+    assert r.status_code == 409
+    assert "integridad" in r.json()["detail"]
+    r = tc.delete(f"/locations/{lid}")
+    assert r.status_code == 409
+    # intactos
+    assert [c["name"] for c in tc.get(f"/series/{sid}/characters").json()] == ["Ana"]
+
+
+def test_destructive_deletes_protected_409(client):
+    """DEC-054: series/temporadas con contenido desarrollado no se eliminan."""
+    tc, _, _ = client
+    sid = tc.post("/series", json={"name": "S"}).json()["id"]
+    seid = tc.post(f"/series/{sid}/seasons", json={}).json()["id"]
+    _approve_arc(tc, seid)
+    cid = _develop_next(tc, seid)
+
+    # temporada con contenido desarrollado -> 409
+    r = tc.delete(f"/seasons/{seid}")
+    assert r.status_code == 409, r.text
+    # serie con contenido desarrollado -> 409
+    r = tc.delete(f"/series/{sid}")
+    assert r.status_code == 409, r.text
+
+    # capítulo desarrollado no eliminable tampoco
+    r = tc.delete(f"/chapters/{cid}")
+    assert r.status_code == 409
+
+    # serie vacía (sin contenido) sí es eliminable
+    sid2 = tc.post("/series", json={"name": "Vacia"}).json()["id"]
+    assert tc.delete(f"/series/{sid2}").status_code == 204

@@ -3,13 +3,14 @@
 number opcional en POST: None = siguiente número disponible.
 """
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.dependencies as deps
 from app.core.exceptions import NotFoundError
 from app.db.connection import get_db
 from app.repositories.series_repository import SeriesRepository
+from app.repositories.chapter_repository import ChapterRepository
 from app.repositories.season_repository import SeasonRepository
 from app.schemas.api_models import (
     SeasonIn,
@@ -118,6 +119,19 @@ async def delete_season(
     season_id: int, db: AsyncSession = Depends(get_db)
 ) -> None:
     repo = SeasonRepository(db)
+    if await repo.get(season_id) is None:
+        raise NotFoundError(f"La temporada {season_id} no existe.")
+    # Protección de integridad histórica (DEC-054): una temporada con
+    # capítulos desarrollados/aprobados no se elimina (arrastraría en
+    # cascada escenas, beats, generaciones y resumen rodante).
+    chapter_repo = ChapterRepository(db)
+    chapters = await chapter_repo.list_by_season(season_id)
+    if any(c.narrative_status != "planned" for c in chapters):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="La temporada tiene contenido desarrollado y no puede "
+                   "eliminarse (integridad histórica).",
+        )
     if not await repo.delete(season_id):
         raise NotFoundError(f"La temporada {season_id} no existe.")
     await db.commit()

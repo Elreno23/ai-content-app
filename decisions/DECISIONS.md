@@ -1336,3 +1336,51 @@ en el contexto del develop; queda pulir posición/gancho si procede);
 inmutables en regeneración (R1.6); suite adaptada: los develops de pruebas
 siembran arco (h3_2/h3_3/open06) o lo aprueban vía API (test_api, la
 aprobación no llama al LLM); num_predict del arco: 1024 (salida corta).
+
+
+---
+
+## DEC-054 PL-F1: simplificación de la API y protección de la integridad histórica [APROBADA — decisión del usuario, implementada]
+
+**Eliminado.**
+1. `POST /seasons/{sid}/chapters` (creación manual de capítulos): solo
+   generaba un registro vacío sin contenido narrativo; los capítulos nacen
+   por desarrollo dinámico (`develop_next_chapter`). Con ello fuera,
+   `ChapterIn` desaparece. **Se conserva `POST /chapters/{id}/develop` como
+   vía de reintento**: `develop_next_chapter` confirma el capítulo `planned`
+   ANTES de llamar al LLM, así que un fallo de LLM deja un capítulo real
+   `planned` y el endpoint lo desarrolla sin crear otro.
+2. `GET /scenes/{id}/full`: duplicado exacto (subconjunto) de
+   `GET /chapters/{id}/structure`; `SceneWithBeatsOut` se conserva (lo usa
+   la estructura del capítulo).
+3. `CharacterRepository.delete` / `LocationRepository.delete` (ABC+impl)
+   y `SeasonService.series_repo` (dependencia muerta de la auditoría).
+
+**Protecciones de integridad histórica (409 Conflict controlado).**
+- `DELETE /characters/{id}` y `DELETE /locations/{id}`: siempre 409 — el
+  catálogo forma parte de la identidad de la serie y sus entidades pueden
+  estar enlazadas a beats, eventos y capítulos aprobados cuyas relaciones
+  históricas deben conservarse. Sin borrado lógico (decisión del usuario).
+- `DELETE /chapters/{id}`: 409 si `narrative_status != 'planned'` (solo los
+  residuos de develop fallido son eliminables).
+- `DELETE /seasons/{id}`: 409 si la temporada tiene capítulos no-`planned`
+  (arrastraría escenas, beats, generaciones y resumen rodante).
+- `DELETE /series/{id}`: 409 si alguna temporada tiene capítulos no-`planned`
+  (regla simple: sin marcador nuevo; series con solo catálogo/plantillas
+  siguen siendo eliminables como limpieza — decisión del usuario).
+- Los archivos PNG de `backend/generated/` siguen quedando huérfanos si se
+  borran filas de generations (limitación conocida, fuera de F1).
+
+**Limitación funcional documentada.** No existe mecanismo para incorporar
+personajes o ubicaciones a mitad de serie: el catálogo se materializa con
+la definición aprobada y el LLM solo usa entidades existentes (las
+propuestas que referencien entidades inexistentes se descartan, DEC-052).
+
+**Motivo.** Quitar operaciones que ya no tienen sentido (creación manual
+sin contenido, árbol duplicado de escenas), evitar duplicidad y proteger el
+contenido histórico de borrados en cascada silenciosos.
+
+**Consecuencias.** API: 46 → 44 rutas; `PATCH` de series ya no existía
+(405, DEC-051); la puerta de reintento queda documentada y testeada (fallo
+de LLM → capítulo planned → retry con 200); R1.5/1bis en RULES extendida al
+catálogo; los tests de flujo pasan a obtener capítulos vía develop-next.

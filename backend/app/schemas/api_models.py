@@ -128,11 +128,6 @@ class SeasonPlanOut(Out):
 
 # --- Chapters ---
 
-class ChapterIn(StrictIn):
-    number: int | None = Field(default=None, ge=1)  # None = siguiente disponible
-    title: str | None = Field(default=None, max_length=200)
-
-
 class ChapterOut(Out):
     id: int
     season_id: int
@@ -299,7 +294,7 @@ __all__ = [
     "SeriesHintsIn", "SeriesGenerateIn", "SeriesApprovalIn",
     "SeriesProposalOut", "SeriesCreatedOut",
     "SeasonIn", "SeasonOut",
-    "ChapterIn", "ChapterOut", "ChapterStructureOut",
+    "ChapterOut", "ChapterStructureOut",
     "BeatOut", "SceneOut", "SceneWithBeatsOut",
     "CharacterIn", "CharacterOut", "LocationIn", "LocationOut",
     "EventOut", "WorldStateSnapshotOut", "RollingSummaryOut",

@@ -35,8 +35,10 @@ siendo manual (CRUD HTTP); la fase prioritaria del plan (§8.2) la automatiza.
 ```
 HTTP: main.py — health "/" + 9 exception handlers (404/422/500/502/503/504)
         + middleware de correlación (cid por petición, X-Correlation-ID,
-        DEC-041/043) + routers en app/routes/ (30 endpoints de negocio, DEC-043):
-  series (sin PATCH — inmutables, DEC-051)/seasons/chapters CRUD;
+        DEC-041/043) + routers en app/routes/ (44 endpoints de negocio, DEC-043/054):
+  series (sin PATCH — inmutables, DEC-051); chapters sin creación manual
+  (nacen por develop-next; develop = reintento, DEC-054); DELETEs con
+  protección 409 de integridad histórica (DEC-054);
   characters/locations CRUD (409 por
   nombre duplicado, solo índice uq_characters_series_name);
   develop + approve-narrative (petición abierta durante el LLM:

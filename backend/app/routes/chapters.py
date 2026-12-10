@@ -6,7 +6,7 @@
   las relaciones son lazy="selectin" y se cargan en cadena).
 """
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError
@@ -21,7 +21,6 @@ from app.schemas.api_models import (
     ApproveNarrativeIn,
     ApproveNarrativeResultOut,
     ApproveOutcome,
-    ChapterIn,
     ChapterOut,
     ChapterStructureOut,
     DevelopResultOut,
@@ -40,23 +39,6 @@ async def _repos(
     db: AsyncSession = Depends(get_db),
 ) -> tuple[SeasonRepository, ChapterRepository]:
     return SeasonRepository(db), ChapterRepository(db)
-
-
-@router.post("", response_model=ChapterOut, status_code=status.HTTP_201_CREATED)
-async def create_chapter(
-    season_id: int,
-    body: ChapterIn,
-    repos: tuple[SeasonRepository, ChapterRepository] = Depends(_repos),
-    db: AsyncSession = Depends(get_db),
-) -> ChapterOut:
-    season_repo, chapter_repo = repos
-    season = await season_repo.get(season_id)
-    if season is None:
-        raise NotFoundError(f"La temporada {season_id} no existe.")
-    number = body.number or await chapter_repo.next_number(season_id)
-    chapter = await chapter_repo.create(season_id, number, body.title)
-    await db.commit()
-    return chapter
 
 
 @router.get("", response_model=list[ChapterOut])
@@ -84,8 +66,22 @@ async def get_chapter(chapter_id: int, db: AsyncSession = Depends(get_db)) -> Ch
 
 @chapters_router.delete("/{chapter_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_chapter(chapter_id: int, db: AsyncSession = Depends(get_db)) -> None:
-    chapter = await ChapterRepository(db).delete(chapter_id)
-    if not chapter:
+    repo = ChapterRepository(db)
+    chapter = await repo.get(chapter_id)
+    if chapter is None:
+        raise NotFoundError(f"El capítulo {chapter_id} no existe.")
+    # Protección de integridad histórica (DEC-054): solo los 'planned' son
+    # eliminables (residuos de develop fallido); lo desarrollado/aprobado
+    # tiene escenas, beats y generaciones que no deben desaparecer.
+    if chapter.narrative_status != "planned":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"El capítulo {chapter_id} está '{chapter.narrative_status}' "
+                "y no puede eliminarse (integridad histórica)."
+            ),
+        )
+    if not await repo.delete(chapter_id):
         raise NotFoundError(f"El capítulo {chapter_id} no existe.")
     await db.commit()
 
@@ -113,6 +109,8 @@ async def develop_next_chapter(
     )
 
 
+# Reintento (DEC-054): develop_next confirma el capítulo 'planned' ANTES de
+# llamar al LLM; si falla, este endpoint lo desarrolla sin crear otro.
 @chapters_router.post("/{chapter_id}/develop", response_model=DevelopOutcome)
 async def develop_chapter(
     chapter_id: int,

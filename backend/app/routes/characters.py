@@ -100,15 +100,22 @@ async def get_character(
     return character
 
 
-@router.delete("/characters/{character_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/characters/{character_id}")
 async def delete_character(
     character_id: int,
     repo: CharacterRepository = Depends(_char_repo),
-    db: AsyncSession = Depends(get_db),
 ) -> None:
-    if not await repo.delete(character_id):
+    character = await repo.get(character_id)
+    if character is None:
         raise NotFoundError(f"El personaje {character_id} no existe.")
-    await db.commit()
+    # El catálogo forma parte de la identidad de la serie (DEC-054): no hay
+    # borrado físico; los personajes pueden estar enlazados a beats, eventos
+    # y capítulos aprobados cuyas relaciones históricas deben conservarse.
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail="El catálogo de la serie no admite borrado físico "
+               "(integridad histórica).",
+    )
 
 
 @router.post(
@@ -165,12 +172,16 @@ async def get_location(
     return location
 
 
-@router.delete("/locations/{location_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/locations/{location_id}")
 async def delete_location(
     location_id: int,
     repo: LocationRepository = Depends(_loc_repo),
-    db: AsyncSession = Depends(get_db),
 ) -> None:
-    if not await repo.delete(location_id):
+    location = await repo.get(location_id)
+    if location is None:
         raise NotFoundError(f"La ubicación {location_id} no existe.")
-    await db.commit()
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail="El catálogo de la serie no admite borrado físico "
+               "(integridad histórica).",
+    )
