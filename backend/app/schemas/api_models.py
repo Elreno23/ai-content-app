@@ -15,26 +15,23 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.schemas.parsers.planning_parser import ArcStructure, SeasonPlanStructure
+from app.schemas.parsers.planning_parser import SeasonPlanStructure
 from app.schemas.parsers.series_parser import SeriesDefinitionStructure
 
 
 class StrictIn(BaseModel):
     """Entrada de petición: rechaza campos no declarados."""
+
     model_config = ConfigDict(extra="forbid")
 
 
 class Out(BaseModel):
     """Salida de respuesta: se construye desde entidades SQLAlchemy."""
+
     model_config = ConfigDict(from_attributes=True)
 
 
 # --- Series ---
-
-class SeriesIn(StrictIn):
-    name: str = Field(min_length=1, max_length=200)
-    bible: dict | None = None
-    max_chapters_per_season: int | None = Field(default=None, ge=1)
 
 
 class SeriesIn(StrictIn):
@@ -58,6 +55,7 @@ class SeriesHintsIn(StrictIn):
 
 class SeriesGenerateIn(StrictIn):
     """Entrada de generación de propuesta: brief opcional (DEC-045/049)."""
+
     brief: str | None = None
     hints: SeriesHintsIn | None = None
 
@@ -65,6 +63,7 @@ class SeriesGenerateIn(StrictIn):
 class SeriesApprovalIn(StrictIn):
     """Aprobación de una propuesta (DEC-049): la propuesta viaja desde el
     frontend y se revalida con series_parser antes de persistir nada."""
+
     definition: SeriesDefinitionStructure
     name: str | None = Field(default=None, min_length=1, max_length=200)
     max_chapters_per_season: int | None = Field(default=None, ge=1)
@@ -76,12 +75,14 @@ class SeriesProposalOut(SeriesDefinitionStructure):
 
 class SeriesCreatedOut(BaseModel):
     """Resultado de POST /series/define: serie creada congelada + catálogo."""
+
     series: SeriesOut
     characters: list["CharacterOut"]
     locations: list["LocationOut"]
 
 
 # --- Seasons ---
+
 
 class SeasonIn(StrictIn):
     number: int | None = Field(default=None, ge=1)  # None = siguiente disponible
@@ -96,6 +97,7 @@ class SeasonOut(Out):
 
 
 # --- Planificación de temporada (PL-B1: solo el arco) ---
+
 
 class SeasonPlanHintsIn(StrictIn):
     premise: str | None = Field(default=None, min_length=1, max_length=2000)
@@ -128,6 +130,7 @@ class SeasonPlanOut(Out):
 
 # --- Chapters ---
 
+
 class ChapterOut(Out):
     id: int
     season_id: int
@@ -139,6 +142,7 @@ class ChapterOut(Out):
 
 
 # --- Structure (solo lectura: la produce el pipeline LLM) ---
+
 
 class BeatOut(Out):
     id: int
@@ -171,6 +175,7 @@ class ChapterStructureOut(Out):
 
 # --- Catálogo ---
 
+
 class CharacterIn(StrictIn):
     name: str = Field(min_length=1, max_length=200)
     description: str | None = None
@@ -201,6 +206,7 @@ class LocationOut(Out):
 
 # --- Mundo (solo lectura) ---
 
+
 class EventOut(Out):
     id: int
     chapter_id: int
@@ -220,6 +226,7 @@ class RollingSummaryOut(Out):
 
 
 # --- Visual ---
+
 
 class ShotIn(StrictIn):
     description: str | None = None  # None = descripción derivada del beat
@@ -252,9 +259,11 @@ class GenerationOut(Out):
 
 # --- Resultados de flujo ---
 
+
 class EventProposalOut(Out):
     """Propuesta de evento validada (DEC-052): la retiene el frontend hasta
     la aprobación narrativa; referencias por nombre, como el LLM las emite."""
+
     type: str
     description: str
     characters: list[str] = []
@@ -263,16 +272,19 @@ class EventProposalOut(Out):
 
 class DevelopResultOut(Out):
     """Resultado de POST /chapters/{id}/develop."""
+
     proposals: list[EventProposalOut] = []
 
 
 class ApproveNarrativeIn(StrictIn):
     """Propuestas de eventos retenidas por el frontend desde el develop."""
+
     proposals: list[EventProposalOut] = []
 
 
 class ApproveNarrativeResultOut(Out):
     """Resultado de POST /chapters/{id}/approve-narrative."""
+
     events_created: int
     rolling_summary: str | None
 
@@ -290,16 +302,35 @@ class ApproveOutcome(BaseModel):
 
 
 __all__ = [
-    "SeriesIn", "SeriesOut",
-    "SeriesHintsIn", "SeriesGenerateIn", "SeriesApprovalIn",
-    "SeriesProposalOut", "SeriesCreatedOut",
-    "SeasonIn", "SeasonOut",
-    "ChapterOut", "ChapterStructureOut",
-    "BeatOut", "SceneOut", "SceneWithBeatsOut",
-    "CharacterIn", "CharacterOut", "LocationIn", "LocationOut",
-    "EventOut", "WorldStateSnapshotOut", "RollingSummaryOut",
-    "ShotIn", "ShotOut", "DispatchIn", "GenerationOut",
-    "DevelopResultOut", "ApproveNarrativeResultOut", "EventProposalOut",
+    "SeriesIn",
+    "SeriesOut",
+    "SeriesHintsIn",
+    "SeriesGenerateIn",
+    "SeriesApprovalIn",
+    "SeriesProposalOut",
+    "SeriesCreatedOut",
+    "SeasonIn",
+    "SeasonOut",
+    "ChapterOut",
+    "ChapterStructureOut",
+    "BeatOut",
+    "SceneOut",
+    "SceneWithBeatsOut",
+    "CharacterIn",
+    "CharacterOut",
+    "LocationIn",
+    "LocationOut",
+    "EventOut",
+    "WorldStateSnapshotOut",
+    "RollingSummaryOut",
+    "ShotIn",
+    "ShotOut",
+    "DispatchIn",
+    "GenerationOut",
+    "DevelopResultOut",
+    "ApproveNarrativeResultOut",
+    "EventProposalOut",
     "ApproveNarrativeIn",
-    "DevelopOutcome", "ApproveOutcome",
+    "DevelopOutcome",
+    "ApproveOutcome",
 ]

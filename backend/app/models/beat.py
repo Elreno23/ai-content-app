@@ -1,7 +1,17 @@
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Integer, Table, Text, UniqueConstraint, func
+from sqlalchemy import (
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Table,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -15,7 +25,9 @@ beat_characters = Table(
     "beat_characters",
     Base.metadata,
     Column("beat_id", Integer, ForeignKey("beats.id", ondelete="CASCADE"), primary_key=True),
-    Column("character_id", Integer, ForeignKey("characters.id", ondelete="CASCADE"), primary_key=True),
+    Column(
+        "character_id", Integer, ForeignKey("characters.id", ondelete="CASCADE"), primary_key=True
+    ),
 )
 
 

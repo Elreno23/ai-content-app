@@ -21,9 +21,7 @@ class Shot(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    beat_id: Mapped[int] = mapped_column(
-        ForeignKey("beats.id", ondelete="CASCADE"), nullable=False
-    )
+    beat_id: Mapped[int] = mapped_column(ForeignKey("beats.id", ondelete="CASCADE"), nullable=False)
     number: Mapped[int] = mapped_column(nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     prompt_text: Mapped[str | None] = mapped_column(Text, nullable=True)

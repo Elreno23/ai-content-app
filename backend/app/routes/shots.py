@@ -38,8 +38,7 @@ async def _generation_repo(
     return GenerationRepository(db)
 
 
-@beats_router.post(
-    "/{beat_id}/shots", response_model=ShotOut, status_code=status.HTTP_201_CREATED)
+@beats_router.post("/{beat_id}/shots", response_model=ShotOut, status_code=status.HTTP_201_CREATED)
 async def create_shot(
     beat_id: int,
     body: ShotIn,
@@ -49,27 +48,23 @@ async def create_shot(
 
 
 @beats_router.get("/{beat_id}/shots", response_model=list[ShotOut])
-async def list_shots(
-    beat_id: int, 
-    repo: ShotRepository = Depends(_shot_repo)
-) -> list[ShotOut]:
+async def list_shots(beat_id: int, repo: ShotRepository = Depends(_shot_repo)) -> list[ShotOut]:
     if await repo.get(beat_id) is None:
         raise NotFoundError(f"El beat {beat_id} no existe.")
     return await repo.list_by_beat(beat_id)
 
 
 @shots_router.get("/{shot_id}", response_model=ShotOut)
-async def get_shot(
-    shot_id: int, 
-    repo: ShotRepository = Depends(_shot_repo)
-) -> ShotOut:
+async def get_shot(shot_id: int, repo: ShotRepository = Depends(_shot_repo)) -> ShotOut:
     shot = await repo.get(shot_id)
     if shot is None:
         raise NotFoundError(f"El shot {shot_id} no existe.")
     return shot
 
 
-@shots_router.post("/{shot_id}/dispatch", response_model=GenerationOut, status_code=status.HTTP_201_CREATED)
+@shots_router.post(
+    "/{shot_id}/dispatch", response_model=GenerationOut, status_code=status.HTTP_201_CREATED
+)
 async def dispatch_shot(
     shot_id: int,
     body: DispatchIn | None = None,
@@ -82,8 +77,7 @@ async def dispatch_shot(
 
 @shots_router.get("/{shot_id}/generations", response_model=list[GenerationOut])
 async def list_generations(
-    shot_id: int, 
-    repo: ShotRepository = Depends(_shot_repo)
+    shot_id: int, repo: ShotRepository = Depends(_shot_repo)
 ) -> list[GenerationOut]:
     if await repo.get(shot_id) is None:
         raise NotFoundError(f"El shot {shot_id} no existe.")
@@ -93,8 +87,7 @@ async def list_generations(
 
 @generations_router.get("/{generation_id}", response_model=GenerationOut)
 async def get_generation(
-    generation_id: int, 
-    repo: GenerationRepository = Depends(_generation_repo)
+    generation_id: int, repo: GenerationRepository = Depends(_generation_repo)
 ) -> GenerationOut:
     generation = await repo.get(generation_id)
     if generation is None:

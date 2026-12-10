@@ -115,9 +115,7 @@ async def get_season(season_id: int, db: AsyncSession = Depends(get_db)) -> Seas
 
 
 @seasons_router.delete("/{season_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_season(
-    season_id: int, db: AsyncSession = Depends(get_db)
-) -> None:
+async def delete_season(season_id: int, db: AsyncSession = Depends(get_db)) -> None:
     repo = SeasonRepository(db)
     if await repo.get(season_id) is None:
         raise NotFoundError(f"La temporada {season_id} no existe.")
@@ -130,7 +128,7 @@ async def delete_season(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="La temporada tiene contenido desarrollado y no puede "
-                   "eliminarse (integridad histórica).",
+            "eliminarse (integridad histórica).",
         )
     if not await repo.delete(season_id):
         raise NotFoundError(f"La temporada {season_id} no existe.")

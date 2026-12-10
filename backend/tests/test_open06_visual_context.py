@@ -1,5 +1,3 @@
-import asyncio
-
 import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -12,13 +10,15 @@ from app.models.location import Location
 from app.models.season import Season
 from app.models.series import Series
 from app.models.scene import Scene
-from app.repositories.beat_repository import BeatRepository
 from app.services.narrative.chapter_service import ChapterService
 from app.services.narrative.visual_service import VisualService
 from tests.test_h3_1_structure import (  # noqa: F401
-    fresh, make_session_maker, run, test_db_url,
+    fresh,
+    make_session_maker,
+    run,
+    test_db_url,
 )
-from tests.test_h3_3_world_state import FakeProvider, structure_with_events
+from tests.test_h3_3_world_state import FakeProvider
 
 
 def payload_with_visual_context() -> dict:
@@ -73,21 +73,36 @@ async def _seed_world(session) -> int:
     series = Series(name="S", bible={"tone": "drama"})
     session.add(series)
     await session.flush()
-    season = Season(series_id=series.id, number=1, arc={"premise": "Premisa del arco del test de la temporada.", "climax": "Clímax del arco del test de la temporada.", "resolution": "Resolución del arco del test de la temporada."})
+    season = Season(
+        series_id=series.id,
+        number=1,
+        arc={
+            "premise": "Premisa del arco del test de la temporada.",
+            "climax": "Clímax del arco del test de la temporada.",
+            "resolution": "Resolución del arco del test de la temporada.",
+        },
+    )
     session.add(season)
     await session.flush()
     chapter = Chapter(season_id=season.id, number=1)
     session.add(chapter)
     await session.flush()
     for name in ("Juan", "Andres"):
-        session.add(Character(
-            series_id=series.id, name=name,
-            description=f"{name}",
-            appearance_prompt=f"{name.lower()} visual appearance",
-        ))
-    session.add(Location(
-        series_id=series.id, name="Sala", visual_prompt="dim living room",
-    ))
+        session.add(
+            Character(
+                series_id=series.id,
+                name=name,
+                description=f"{name}",
+                appearance_prompt=f"{name.lower()} visual appearance",
+            )
+        )
+    session.add(
+        Location(
+            series_id=series.id,
+            name="Sala",
+            visual_prompt="dim living room",
+        )
+    )
     await session.commit()
     return chapter.id
 
@@ -107,23 +122,33 @@ def test_scene_location_and_beat_characters_persisted(fresh):
             result = await service.develop_chapter(chapter_id)
             assert result.chapter.narrative_status == "narrative_complete"
             # escenas 1,2,4 con ubicación resuelta; 3 con warning y sin ubicación
-            scenes = (await session.scalars(
-                select(Scene).where(Scene.chapter_id == chapter_id).order_by(Scene.number)
-            )).all()
+            scenes = (
+                await session.scalars(
+                    select(Scene).where(Scene.chapter_id == chapter_id).order_by(Scene.number)
+                )
+            ).all()
             assert [s.location.name if s.location else None for s in scenes] == [
-                "Sala", "Sala", None, "Sala",
+                "Sala",
+                "Sala",
+                None,
+                "Sala",
             ]
             # beats con personajes enlazados
-            beats_sc1 = (await session.scalars(
-                select(Beat).where(Beat.scene_id == scenes[0].id).order_by(Beat.number)
-            )).all()
+            beats_sc1 = (
+                await session.scalars(
+                    select(Beat).where(Beat.scene_id == scenes[0].id).order_by(Beat.number)
+                )
+            ).all()
             assert sorted(c.name for c in beats_sc1[0].characters) == ["Andres", "Juan"]
             assert [c.name for c in beats_sc1[1].characters] == ["Andres"]
             # escena 3: personajes válidos enlazados, Fantasma rechazado
-            beats_sc3 = (await session.scalars(
-                select(Beat).where(Beat.scene_id == scenes[2].id).order_by(Beat.number)
-            )).all()
+            beats_sc3 = (
+                await session.scalars(
+                    select(Beat).where(Beat.scene_id == scenes[2].id).order_by(Beat.number)
+                )
+            ).all()
             assert sorted(c.name for c in beats_sc3[0].characters) == ["Andres", "Juan"]
+
     run(body())
 
 
@@ -133,26 +158,30 @@ def test_beat_characters_unique_per_beat(fresh):
             chapter_id = await _seed_world(session)
             provider = VisualContextProvider(structure=structure_with_visual_context())
             await ChapterService(session, provider).develop_chapter(chapter_id)
-            scenes = (await session.scalars(
-                select(Scene).where(Scene.chapter_id == chapter_id)
-            )).all()
-            beats = (await session.scalars(
-                select(Beat).where(Beat.scene_id == scenes[0].id).order_by(Beat.number)
-            )).all()
+            scenes = (
+                await session.scalars(select(Scene).where(Scene.chapter_id == chapter_id))
+            ).all()
+            beats = (
+                await session.scalars(
+                    select(Beat).where(Beat.scene_id == scenes[0].id).order_by(Beat.number)
+                )
+            ).all()
             # insertar la fila de enlace duplicada a nivel BD: PK compuesta lo impide
             from sqlalchemy import text
 
-            link = (await session.execute(
-                text("SELECT character_id FROM beat_characters WHERE beat_id = :b LIMIT 1"),
-                {"b": beats[0].id},
-            )).scalar()
+            link = (
+                await session.execute(
+                    text("SELECT character_id FROM beat_characters WHERE beat_id = :b LIMIT 1"),
+                    {"b": beats[0].id},
+                )
+            ).scalar()
             with pytest.raises(IntegrityError):
                 await session.execute(
-                    text("INSERT INTO beat_characters (beat_id, character_id) "
-                         "VALUES (:b, :c)"),
+                    text("INSERT INTO beat_characters (beat_id, character_id) VALUES (:b, :c)"),
                     {"b": beats[0].id, "c": link},
                 )
             await session.rollback()
+
     run(body())
 
 
@@ -162,14 +191,15 @@ def test_cascade_character_deletes_beat_links(fresh):
             chapter_id = await _seed_world(session)
             provider = VisualContextProvider(structure=structure_with_visual_context())
             await ChapterService(session, provider).develop_chapter(chapter_id)
-            juan = (await session.scalars(
-                select(Character).where(Character.name == "Juan")
-            )).first()
+            juan = (
+                await session.scalars(select(Character).where(Character.name == "Juan"))
+            ).first()
             await session.delete(juan)
             await session.commit()
             beats = (await session.scalars(select(Beat))).all()
             linked = [c.name for b in beats for c in b.characters]
             assert "Juan" not in linked
+
     run(body())
 
 
@@ -181,15 +211,21 @@ def test_dispatch_builds_visual_context_internally(fresh):
             service = ChapterService(session, provider)
             await service.develop_chapter(chapter_id)
             await service.approve_narrative(chapter_id)
-            scenes = (await session.scalars(
-                select(Scene).where(Scene.chapter_id == chapter_id).order_by(Scene.number)
-            )).all()
-            beats = (await session.scalars(
-                select(Beat).where(Beat.scene_id == scenes[0].id).order_by(Beat.number)
-            )).all()
+            scenes = (
+                await session.scalars(
+                    select(Scene).where(Scene.chapter_id == chapter_id).order_by(Scene.number)
+                )
+            ).all()
+            beats = (
+                await session.scalars(
+                    select(Beat).where(Beat.scene_id == scenes[0].id).order_by(Beat.number)
+                )
+            ).all()
             from app.repositories.shot_repository import ShotRepository
 
-            shot = await ShotRepository(session).create(beats[0].id, 1, description=beats[0].content)
+            shot = await ShotRepository(session).create(
+                beats[0].id, 1, description=beats[0].content
+            )
             await session.commit()
         fake_bridge = __import__("tests.test_h3_4_production", fromlist=["FakeBridge"]).FakeBridge()
         visual_provider = VisualContextProvider()
@@ -198,11 +234,13 @@ def test_dispatch_builds_visual_context_internally(fresh):
         result = await visual.dispatch_shot(shot.id)
         ctx = visual_provider.image_prompts[0]
         assert sorted(ctx["character_appearances"]) == [
-            "andres visual appearance", "juan visual appearance",
+            "andres visual appearance",
+            "juan visual appearance",
         ]  # beat 1: Juan + Andres
         assert ctx["location_visual"] == "dim living room"
         gen = result.generation
         assert gen.prompt_text == gen.workflow_snapshot["prompt"]["P"]["inputs"]["text"]
+
     run(body())
 
 
@@ -214,22 +252,29 @@ def test_dispatch_fallback_uses_db_context(fresh):
             service = ChapterService(session, provider)
             await service.develop_chapter(chapter_id)
             await service.approve_narrative(chapter_id)
-            scenes = (await session.scalars(
-                select(Scene).where(Scene.chapter_id == chapter_id).order_by(Scene.number)
-            )).all()
-            beats = (await session.scalars(
-                select(Beat).where(Beat.scene_id == scenes[0].id).order_by(Beat.number)
-            )).all()
+            scenes = (
+                await session.scalars(
+                    select(Scene).where(Scene.chapter_id == chapter_id).order_by(Scene.number)
+                )
+            ).all()
+            beats = (
+                await session.scalars(
+                    select(Beat).where(Beat.scene_id == scenes[0].id).order_by(Beat.number)
+                )
+            ).all()
             from app.repositories.shot_repository import ShotRepository
 
-            shot = await ShotRepository(session).create(beats[0].id, 1, description=beats[0].content)
+            shot = await ShotRepository(session).create(
+                beats[0].id, 1, description=beats[0].content
+            )
             await session.commit()
         fake_bridge = __import__("tests.test_h3_4_production", fromlist=["FakeBridge"]).FakeBridge()
         failing = VisualContextProvider(error=LLMResponseError("fallo"))
         visual = VisualService(session, failing, fake_bridge)
         result = await visual.dispatch_shot(shot.id)
         p = result.generation.prompt_text
-        assert "juan visual appearance" in p        # apariencia del personaje del beat
-        assert "dim living room" in p               # visual prompt de la ubicación
-        assert p.endswith("detailed")               # sufijo de estilo intacto
+        assert "juan visual appearance" in p  # apariencia del personaje del beat
+        assert "dim living room" in p  # visual prompt de la ubicación
+        assert p.endswith("detailed")  # sufijo de estilo intacto
+
     run(body())

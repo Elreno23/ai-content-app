@@ -125,9 +125,7 @@ async def develop_chapter(
     )
 
 
-@chapters_router.post(
-    "/{chapter_id}/approve-narrative", response_model=ApproveOutcome
-)
+@chapters_router.post("/{chapter_id}/approve-narrative", response_model=ApproveOutcome)
 async def approve_narrative(
     chapter_id: int,
     body: ApproveNarrativeIn | None = None,
@@ -168,22 +166,17 @@ async def list_events(chapter_id: int, db: AsyncSession = Depends(get_db)) -> li
     return await EventRepository(db).list_by_chapter(chapter_id)
 
 
-@chapters_router.get(
-    "/{chapter_id}/snapshot", response_model=WorldStateSnapshotOut
-)
+@chapters_router.get("/{chapter_id}/snapshot", response_model=WorldStateSnapshotOut)
 async def get_snapshot(chapter_id: int, db: AsyncSession = Depends(get_db)):
     snapshot = await WorldStateRepository(db).get_snapshot(chapter_id)
     if snapshot is None:
         raise NotFoundError(
-            f"El capítulo {chapter_id} no tiene snapshot "
-            "(se congela al aprobar la narrativa)."
+            f"El capítulo {chapter_id} no tiene snapshot (se congela al aprobar la narrativa)."
         )
     return snapshot
 
 
-@chapters_router.get(
-    "/{chapter_id}/rolling-summary", response_model=RollingSummaryOut
-)
+@chapters_router.get("/{chapter_id}/rolling-summary", response_model=RollingSummaryOut)
 async def get_rolling_summary(chapter_id: int, db: AsyncSession = Depends(get_db)):
     chapter = await ChapterRepository(db).get(chapter_id)
     if chapter is None:
@@ -191,7 +184,6 @@ async def get_rolling_summary(chapter_id: int, db: AsyncSession = Depends(get_db
     summary = await WorldStateRepository(db).get_rolling_summary(chapter.season_id)
     if summary is None:
         raise NotFoundError(
-            "La temporada aún no tiene resumen rodante "
-            "(se genera al aprobar capítulos)."
+            "La temporada aún no tiene resumen rodante (se genera al aprobar capítulos)."
         )
     return summary

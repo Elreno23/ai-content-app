@@ -38,19 +38,15 @@ class SeriesDefinitionStructure(StrictModel):
     central_conflict: str = Field(min_length=20, max_length=2000)
     narrative_direction: str = Field(min_length=20, max_length=2000)
     endgame: str = Field(min_length=20, max_length=2000)
-    main_characters: list[CharacterDef] = Field(
-        min_length=1, max_length=MAX_MAIN_CHARACTERS
-    )
-    main_locations: list[LocationDef] = Field(
-        default_factory=list, max_length=MAX_MAIN_LOCATIONS
-    )
+    main_characters: list[CharacterDef] = Field(min_length=1, max_length=MAX_MAIN_CHARACTERS)
+    main_locations: list[LocationDef] = Field(default_factory=list, max_length=MAX_MAIN_LOCATIONS)
 
     @model_validator(mode="after")
     def check_unique_names(self) -> "SeriesDefinitionStructure":
         char_names = [c.name.strip().lower() for c in self.main_characters]
         if len(char_names) != len(set(char_names)):
             raise ValueError("main_characters: nombres duplicados dentro de la definición")
-        loc_names = [l.name.strip().lower() for l in self.main_locations]
+        loc_names = [loc.name.strip().lower() for loc in self.main_locations]
         if len(loc_names) != len(set(loc_names)):
             raise ValueError("main_locations: nombres duplicados dentro de la definición")
         return self

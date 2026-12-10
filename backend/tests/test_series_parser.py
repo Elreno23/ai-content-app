@@ -5,7 +5,6 @@ from pydantic import ValidationError
 
 from app.schemas.parsers.series_parser import (
     SeriesDefinitionOutput,
-    SeriesDefinitionStructure,
 )
 
 VALID_CHAR = {
@@ -72,8 +71,10 @@ def test_duplicate_character_names_rejected():
 def test_duplicate_location_names_rejected():
     bad = {
         **VALID_PAYLOAD,
-        "main_locations": [dict(VALID_PAYLOAD["main_locations"][0]),
-                           dict(VALID_PAYLOAD["main_locations"][0])],
+        "main_locations": [
+            dict(VALID_PAYLOAD["main_locations"][0]),
+            dict(VALID_PAYLOAD["main_locations"][0]),
+        ],
     }
     with pytest.raises(ValidationError, match="nombres duplicados"):
         SeriesDefinitionOutput.model_validate(wrap(bad))
@@ -87,6 +88,9 @@ def test_case_insensitive_duplicates_rejected():
 
 
 def test_max_characters_enforced():
-    bad = {**VALID_PAYLOAD, "main_characters": [dict(VALID_CHAR, name=f"Char{i}") for i in range(13)]}
+    bad = {
+        **VALID_PAYLOAD,
+        "main_characters": [dict(VALID_CHAR, name=f"Char{i}") for i in range(13)],
+    }
     with pytest.raises(ValidationError):
         SeriesDefinitionOutput.model_validate(wrap(bad))

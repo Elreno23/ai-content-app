@@ -15,25 +15,13 @@ import time
 import uuid
 from contextlib import contextmanager
 
-correlation_id_ctx: contextvars.ContextVar = contextvars.ContextVar(
-    "correlation_id", default=None
-)
-chapter_id_ctx: contextvars.ContextVar = contextvars.ContextVar(
-    "chapter_id", default=None
-)
-season_id_ctx: contextvars.ContextVar = contextvars.ContextVar(
-    "season_id", default=None
-)
-shot_id_ctx: contextvars.ContextVar = contextvars.ContextVar(
-    "shot_id", default=None
-)
-generation_id_ctx: contextvars.ContextVar = contextvars.ContextVar(
-    "generation_id", default=None
-)
+correlation_id_ctx: contextvars.ContextVar = contextvars.ContextVar("correlation_id", default=None)
+chapter_id_ctx: contextvars.ContextVar = contextvars.ContextVar("chapter_id", default=None)
+season_id_ctx: contextvars.ContextVar = contextvars.ContextVar("season_id", default=None)
+shot_id_ctx: contextvars.ContextVar = contextvars.ContextVar("shot_id", default=None)
+generation_id_ctx: contextvars.ContextVar = contextvars.ContextVar("generation_id", default=None)
 
-RESERVED = set(logging.LogRecord("", 0, "", 0, "", (), None).__dict__) | {
-    "message", "asctime"
-}
+RESERVED = set(logging.LogRecord("", 0, "", 0, "", (), None).__dict__) | {"message", "asctime"}
 
 
 def new_correlation_id() -> str:
@@ -109,9 +97,7 @@ class _OpInfo:
 def _build_handler(fmt: str) -> logging.Handler:
     handler = logging.StreamHandler()
     if fmt == "text":
-        handler.setFormatter(logging.Formatter(
-            "%(asctime)s %(levelname)s %(name)s %(message)s"
-        ))
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
     else:
         handler.setFormatter(_JsonFormatter())
     return handler
@@ -159,29 +145,46 @@ def log_op(op: str, level: int = logging.INFO, **ids):
     bind_ids(**ids)
     logger = logging.getLogger("app.ops")
     start = time.perf_counter()
-    logger.log(level, f"{op}.start", extra={
-        "op": op, "correlation_id": corr, **ids,
-    })
+    logger.log(
+        level,
+        f"{op}.start",
+        extra={
+            "op": op,
+            "correlation_id": corr,
+            **ids,
+        },
+    )
     try:
         yield info
     except Exception as e:
         logger.log(
-            logging.ERROR, f"{op}.error",
+            logging.ERROR,
+            f"{op}.error",
             extra={
-                "op": op, "correlation_id": corr, **ids,
+                "op": op,
+                "correlation_id": corr,
+                **ids,
                 "duration_ms": int((time.perf_counter() - start) * 1000),
-                "outcome": "error", "error": type(e).__name__,
+                "outcome": "error",
+                "error": type(e).__name__,
                 "error_msg": str(e)[:200],
             },
             exc_info=True,
         )
         raise
     else:
-        logger.log(level, f"{op}.finish", extra={
-            "op": op, "correlation_id": corr, **ids,
-            "duration_ms": int((time.perf_counter() - start) * 1000),
-            "outcome": "ok", **info.fields,
-        })
+        logger.log(
+            level,
+            f"{op}.finish",
+            extra={
+                "op": op,
+                "correlation_id": corr,
+                **ids,
+                "duration_ms": int((time.perf_counter() - start) * 1000),
+                "outcome": "ok",
+                **info.fields,
+            },
+        )
 
 
 def log_event(event: str, level: int = logging.INFO, **fields) -> None:
@@ -189,15 +192,17 @@ def log_event(event: str, level: int = logging.INFO, **fields) -> None:
     logging.getLogger("app.ops").log(level, event, extra=fields)
 
 
-def state_change(
-    entity: str, entity_id: int, from_state: str, to_state: str, **fields
-) -> None:
+def state_change(entity: str, entity_id: int, from_state: str, to_state: str, **fields) -> None:
     """Cambio de estado del ciclo de vida (solo si hay cambio real)."""
     if from_state == to_state:
         return
     log_event(
-        "state.change", entity=entity, entity_id=entity_id,
-        from_state=from_state, to_state=to_state, **fields,
+        "state.change",
+        entity=entity,
+        entity_id=entity_id,
+        from_state=from_state,
+        to_state=to_state,
+        **fields,
     )
 
 
@@ -208,8 +213,12 @@ def validation_rejected(kind: str, name: str, reason: str, **ids) -> None:
     como 'proposed_name'.
     """
     log_event(
-        "validation.rejected", level=logging.WARNING,
-        kind=kind, proposed_name=name, reason=reason, **ids,
+        "validation.rejected",
+        level=logging.WARNING,
+        kind=kind,
+        proposed_name=name,
+        reason=reason,
+        **ids,
     )
 
 
@@ -218,5 +227,12 @@ def tx_commit(entity: str, entity_id: int, op: str, **fields) -> None:
 
 
 def tx_rollback(entity: str, entity_id: int, op: str, error: str, **fields) -> None:
-    log_event("tx.rollback", level=logging.ERROR,
-              entity=entity, entity_id=entity_id, op=op, error=error, **fields)
+    log_event(
+        "tx.rollback",
+        level=logging.ERROR,
+        entity=entity,
+        entity_id=entity_id,
+        op=op,
+        error=error,
+        **fields,
+    )

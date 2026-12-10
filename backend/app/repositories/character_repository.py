@@ -30,6 +30,7 @@ class BaseCharacterRepository(ABC):
     async def list_by_series(self, series_id: int) -> list[Character]:
         raise NotImplementedError
 
+
 class CharacterRepository(BaseCharacterRepository):
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
@@ -65,10 +66,8 @@ class CharacterRepository(BaseCharacterRepository):
         )
 
     async def list_by_series(self, series_id: int) -> list[Character]:
-        return (await self.db.scalars(
-            select(Character)
-            .where(Character.series_id == series_id)
-            .order_by(Character.name)
-        )).all()
-        
-
+        return (
+            await self.db.scalars(
+                select(Character).where(Character.series_id == series_id).order_by(Character.name)
+            )
+        ).all()

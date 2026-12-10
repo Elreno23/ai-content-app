@@ -5,12 +5,9 @@ aprobado, sin lista anticipada de capítulos, puerta del desarrollo y
 regeneración adaptada al contenido aprobado.
 """
 
-import pytest
-
 import app.dependencies as deps
 from app.main import app
 from app.schemas.parsers.planning_parser import SeasonPlanOutput
-from app.schemas.parsers.series_parser import SeriesDefinitionOutput
 
 
 VALID_ARC = {
@@ -34,9 +31,7 @@ class _ProviderBase:
             return SeasonPlanOutput.model_validate(
                 {"season_plan": {"arc": self.arcs_left.pop(0)}}
             ).season_plan
-        return SeasonPlanOutput.model_validate(
-            {"season_plan": {"arc": VALID_ARC}}
-        ).season_plan
+        return SeasonPlanOutput.model_validate({"season_plan": {"arc": VALID_ARC}}).season_plan
 
     async def generate_chapter_structure(self, prompt):  # pragma: no cover
         raise NotImplementedError
@@ -61,22 +56,36 @@ class ChapterStructureProvider(FakePlanProvider):
     async def generate_chapter_structure(self, prompt):
         from app.schemas.parsers.chapter_parser import ChapterOutput
 
-        return ChapterOutput.model_validate({
-            "chapter": {
-                "title": "T",
-                "summary": "Resumen del capítulo desarrollado en la regeneración.",
-                "scenes": [{
-                    "number": n, "title": None,
-                    "summary": f"Resumen de la escena {n} del test.",
-                    "location": None,
-                    "beats": [
-                        {"number": 1, "content": f"Beat uno de la escena {n}.", "characters": []},
-                        {"number": 2, "content": f"Beat dos de la escena {n}.", "characters": []},
+        return ChapterOutput.model_validate(
+            {
+                "chapter": {
+                    "title": "T",
+                    "summary": "Resumen del capítulo desarrollado en la regeneración.",
+                    "scenes": [
+                        {
+                            "number": n,
+                            "title": None,
+                            "summary": f"Resumen de la escena {n} del test.",
+                            "location": None,
+                            "beats": [
+                                {
+                                    "number": 1,
+                                    "content": f"Beat uno de la escena {n}.",
+                                    "characters": [],
+                                },
+                                {
+                                    "number": 2,
+                                    "content": f"Beat dos de la escena {n}.",
+                                    "characters": [],
+                                },
+                            ],
+                        }
+                        for n in range(1, 5)
                     ],
-                } for n in range(1, 5)],
-                "events": [],
+                    "events": [],
+                }
             }
-        }).chapter
+        ).chapter
 
 
 def _plan_provider():
@@ -133,7 +142,7 @@ def test_season_plan_approve_persists_arc(client):
 def test_develop_door_requires_approved_arc(client):
     """Puerta OPEN-09/R1.6: sin arco aprobado, develop rechaza (422)."""
     tc, _, _ = client
-    fake = _plan_provider()
+    _plan_provider()
 
     # sin arco: develop-next rechaza (la puerta exige arco aprobado)
     sid, seid = _seed_series_season(tc)
@@ -143,8 +152,13 @@ def test_develop_door_requires_approved_arc(client):
 
     # aprobado el arco, el desarrollo dinámico funciona (título lo decide el LLM)
     app.dependency_overrides[deps.get_ollama_provider] = lambda: ChapterStructureProvider()
-    assert tc.post(f"/seasons/{seid}/plan/approve",
-                   json={"plan": tc.post(f"/seasons/{seid}/plan/generate", json={}).json()}).status_code == 200
+    assert (
+        tc.post(
+            f"/seasons/{seid}/plan/approve",
+            json={"plan": tc.post(f"/seasons/{seid}/plan/generate", json={}).json()},
+        ).status_code
+        == 200
+    )
     r = tc.post(f"/seasons/{seid}/chapters/develop-next")
     assert r.status_code == 201, r.text
     body = r.json()
@@ -156,12 +170,14 @@ def test_regeneration_includes_developed_content(client):
     """Regeneración: el contexto incluye lo desarrollado; el arco vigente
     solo se sustituye con aprobación humana."""
     tc, _, _ = client
-    fake = _plan_provider()
+    _plan_provider()
     sid, seid = _seed_series_season(tc)
 
     # arco v1 aprobado + un capítulo desarrollado
-    tc.post(f"/seasons/{seid}/plan/approve",
-            json={"plan": tc.post(f"/seasons/{seid}/plan/generate", json={}).json()})
+    tc.post(
+        f"/seasons/{seid}/plan/approve",
+        json={"plan": tc.post(f"/seasons/{seid}/plan/generate", json={}).json()},
+    )
 
     app.dependency_overrides[deps.get_ollama_provider] = lambda: ChapterStructureProvider()
     r = tc.post(f"/seasons/{seid}/chapters/develop-next")

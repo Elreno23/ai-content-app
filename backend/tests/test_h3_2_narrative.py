@@ -1,5 +1,3 @@
-import asyncio
-
 import pytest
 from sqlalchemy.exc import IntegrityError
 
@@ -108,9 +106,9 @@ def test_parser_rejects_fewer_than_min_scenes():
 
 def test_parser_rejects_single_beat_per_scene():
     payload = valid_chapter_payload()
-    payload["chapter"]["scenes"][0]["beats"] = payload["chapter"]["scenes"][0][
-        "beats"
-    ][: MIN_BEATS_PER_SCENE - 1]
+    payload["chapter"]["scenes"][0]["beats"] = payload["chapter"]["scenes"][0]["beats"][
+        : MIN_BEATS_PER_SCENE - 1
+    ]
     with pytest.raises(Exception):
         ChapterOutput.model_validate(payload)
 
@@ -139,9 +137,7 @@ def test_parser_rejects_extra_fields():
 def test_parser_rejects_more_than_max_scenes():
     payload = valid_chapter_payload()
     base_scene = payload["chapter"]["scenes"][0]
-    payload["chapter"]["scenes"] = [
-        {**base_scene, "number": i} for i in range(1, MAX_SCENES + 2)
-    ]
+    payload["chapter"]["scenes"] = [{**base_scene, "number": i} for i in range(1, MAX_SCENES + 2)]
     with pytest.raises(Exception):
         ChapterOutput.model_validate(payload)
 
@@ -169,7 +165,11 @@ def test_parser_rejects_short_content():
 async def _seed_series_season_chapter(session) -> int:
     series = await SeriesRepository(session).create("S")
     season = await SeasonRepository(session).create(series.id, 1)
-    season.arc = {"premise": "Premisa del arco del test de la temporada.", "climax": "Clímax del arco del test de la temporada.", "resolution": "Resolución del arco del test de la temporada."}
+    season.arc = {
+        "premise": "Premisa del arco del test de la temporada.",
+        "climax": "Clímax del arco del test de la temporada.",
+        "resolution": "Resolución del arco del test de la temporada.",
+    }
     chapter = await ChapterRepository(session).create(season.id, 1)
     await session.commit()
     return chapter.id
@@ -182,8 +182,13 @@ def test_scene_and_beat_crud(fresh):
             chapter_id = await _seed_series_season_chapter(session)
             scenes = SceneRepository(session)
             beats = BeatRepository(session)
-            scene = await scenes.create(chapter_id, 1, title="E1", summary="Resumen de la escena uno")
-            scene_id, beat_id = scene.id, (await beats.create(scene.id, 1, "Andres cruza el umbral de la casa.")).id
+            scene = await scenes.create(
+                chapter_id, 1, title="E1", summary="Resumen de la escena uno"
+            )
+            scene_id, beat_id = (
+                scene.id,
+                (await beats.create(scene.id, 1, "Andres cruza el umbral de la casa.")).id,
+            )
             await session.commit()
             got_scene = await scenes.get(scene.id)
             got_beat = await beats.get(beat_id)
@@ -198,6 +203,7 @@ def test_scene_and_beat_crud(fresh):
             beats = BeatRepository(session)
             assert await scenes.get(scene_id) is None
             assert await beats.get(beat_id) is None
+
     run(body())
 
 
@@ -210,6 +216,7 @@ def test_duplicate_scene_number_integrity_error(fresh):
             with pytest.raises(IntegrityError):
                 await scenes.create(chapter_id, 1)
             await session.rollback()
+
     run(body())
 
 
@@ -224,6 +231,7 @@ def test_duplicate_beat_number_integrity_error(fresh):
             with pytest.raises(IntegrityError):
                 await beats.create(scene.id, 1, "Contenido duplicado del segundo beat.")
             await session.rollback()
+
     run(body())
 
 
@@ -243,6 +251,7 @@ def test_cascade_chapter_deletes_scenes_and_beats(fresh):
         async with make_session_maker(fresh)() as session:
             assert await SceneRepository(session).get(scene_id) is None
             assert await SceneRepository(session).list_by_chapter(chapter_id) == []
+
     run(body())
 
 
@@ -259,6 +268,7 @@ def test_chapter_two_axis_status_transitions(fresh):
             await session.commit()
             assert chapter.visual_status == "visualizing"
             await session.rollback()
+
     run(body())
 
 
@@ -270,6 +280,7 @@ def test_chapter_invalid_narrative_status_integrity_error(fresh):
             with pytest.raises(IntegrityError):
                 await repo.update_narrative_status(chapter_id, "estado-inventado")
             await session.rollback()
+
     run(body())
 
 
@@ -283,7 +294,11 @@ def test_context_builder_assembles_structure_context(fresh):
                 "Mi Serie", bible={"tone": "drama"}, max_chapters_per_season=20
             )
             season = await SeasonRepository(session).create(series.id, 1)
-            season.arc = {"premise": "Premisa del arco del test de la temporada.", "climax": "Clímax del arco del test de la temporada.", "resolution": "Resolución del arco del test de la temporada."}
+            season.arc = {
+                "premise": "Premisa del arco del test de la temporada.",
+                "climax": "Clímax del arco del test de la temporada.",
+                "resolution": "Resolución del arco del test de la temporada.",
+            }
             await ChapterRepository(session).create(season.id, 1)
             ch2 = await ChapterRepository(session).create(season.id, 2)
             await session.commit()
@@ -294,6 +309,7 @@ def test_context_builder_assembles_structure_context(fresh):
                 {"number": 1, "title": None, "summary": None, "narrative_status": "planned"}
             ]
             assert context["chapter_number"] == 2
+
     run(body())
 
 
@@ -316,6 +332,7 @@ def test_develop_chapter_persists_and_transitions(fresh):
             assert "LOGLINE" not in provider.last_prompt
             assert "LIBERTAD CREATIVA" in provider.last_prompt
             assert "NO puedes crear personajes nuevos" in provider.last_prompt
+
     run(body())
 
 
@@ -329,6 +346,7 @@ def test_develop_chapter_requires_planned_state(fresh):
             service = ChapterService(session, FakeProvider(structure=structure_from_payload()))
             with pytest.raises(NarrativeStateError):
                 await service.develop_chapter(chapter_id)
+
     run(body())
 
 
@@ -346,6 +364,7 @@ def test_develop_chapter_atomic_on_llm_failure(fresh):
             chapter = await ChapterRepository(session).get(chapter_id)
             assert chapter.narrative_status == "planned"
             assert await SceneRepository(session).list_by_chapter(chapter_id) == []
+
     run(body())
 
 
@@ -357,6 +376,7 @@ def test_approve_narrative_full_chapter(fresh):
             await service.develop_chapter(chapter_id)
             result = await service.approve_narrative(chapter_id)
             assert result.chapter.narrative_status == "narrative_approved"
+
     run(body())
 
 
@@ -367,4 +387,5 @@ def test_approve_rejects_uncompleted_chapter(fresh):
             service = ChapterService(session, FakeProvider())
             with pytest.raises(NarrativeStateError):
                 await service.approve_narrative(chapter_id)
+
     run(body())

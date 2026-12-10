@@ -51,7 +51,7 @@ class ContextBuilder:
             {"name": c.name, "description": c.description}
             for c in await self.character_repo.list_by_series(series.id)
         ]
-        locations = [l.name for l in await self.location_repo.list_by_series(series.id)]
+        locations = [loc.name for loc in await self.location_repo.list_by_series(series.id)]
         rolling = await self.world_state_repo.get_rolling_summary(season.id)
         if rolling is None:
             previous_season = await self.db.scalar(
@@ -61,12 +61,8 @@ class ContextBuilder:
                 )
             )
             if previous_season is not None:
-                rolling = await self.world_state_repo.get_rolling_summary(
-                    previous_season.id
-                )
-        latest_snapshot = await self.world_state_repo.get_latest_snapshot_for_series(
-            series.id
-        )
+                rolling = await self.world_state_repo.get_rolling_summary(previous_season.id)
+        latest_snapshot = await self.world_state_repo.get_latest_snapshot_for_series(series.id)
         return {
             "series_name": series.name,
             "bible": series.bible,
@@ -103,18 +99,14 @@ class ContextBuilder:
                 {"name": c.name, "description": c.description}
                 for c in await self.character_repo.list_by_series(series.id)
             ],
-            "locations": [
-                l.name for l in await self.location_repo.list_by_series(series.id)
-            ],
+            "locations": [loc.name for loc in await self.location_repo.list_by_series(series.id)],
         }
         if include_developed:
             developed = await self.db.scalars(
                 select(Chapter)
                 .where(
                     Chapter.season_id == season.id,
-                    Chapter.narrative_status.in_(
-                        ("narrative_complete", "narrative_approved")
-                    ),
+                    Chapter.narrative_status.in_(("narrative_complete", "narrative_approved")),
                 )
                 .order_by(Chapter.number)
             )

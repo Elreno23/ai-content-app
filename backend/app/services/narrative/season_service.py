@@ -12,7 +12,7 @@ import logging
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NarrativeStateError, NotFoundError
+from app.core.exceptions import NotFoundError
 from app.core.logging import log_op, tx_commit, tx_rollback
 from app.models.season import Season
 from app.repositories.season_repository import SeasonRepository
@@ -39,8 +39,10 @@ class SeasonService:
         season = await self._get_season(season_id)
         regeneration = season.arc is not None
         with log_op(
-            "season.generate_plan", season_id=season_id,
-            level=logging.INFO, regeneration=regeneration,
+            "season.generate_plan",
+            season_id=season_id,
+            level=logging.INFO,
+            regeneration=regeneration,
         ) as op:
             context = await self.context_builder.build_season_plan_context(
                 season_id, include_developed=regeneration
@@ -50,26 +52,21 @@ class SeasonService:
             op.add(arc_premise_len=len(proposal.arc.premise))
             return proposal
 
-    async def approve_season_plan(
-        self, season_id: int, plan: SeasonPlanStructure
-    ) -> Season:
+    async def approve_season_plan(self, season_id: int, plan: SeasonPlanStructure) -> Season:
         """Aprueba la propuesta: persiste el arco en `seasons.arc`.
 
         Una transacción. La sustitución de un arco vigente requiere pasar
         por aquí (aprobación humana); lo ya desarrollado nunca cambia.
         """
         season = await self._get_season(season_id)
-        with log_op(
-            "season.approve_plan", season_id=season_id, level=logging.INFO
-        ) as op:
+        with log_op("season.approve_plan", season_id=season_id, level=logging.INFO) as op:
             try:
                 season.arc = plan.arc.model_dump(mode="json")
                 await self.db.commit()
                 tx_commit("season", season_id, "season.approve_plan")
             except Exception as e:
                 await self.db.rollback()
-                tx_rollback("season", season_id, "season.approve_plan",
-                            error=type(e).__name__)
+                tx_rollback("season", season_id, "season.approve_plan", error=type(e).__name__)
                 raise
             op.add(regeneration=season.arc is not None)
             return season
@@ -82,16 +79,14 @@ class SeasonService:
 
     def _build_season_plan_prompt(self, context: dict, hints: dict | None) -> str:
         bible = context.get("bible") or {}
-        bible_text = ", ".join(
-            f"{k}: {v}" for k, v in bible.items() if v is not None
-        ) or "Sin biblia definida"
+        bible_text = (
+            ", ".join(f"{k}: {v}" for k, v in bible.items() if v is not None)
+            or "Sin biblia definida"
+        )
         characters = (
-            ", ".join(c["name"] for c in context.get("characters", []))
-            or "(ninguno definido)"
+            ", ".join(c["name"] for c in context.get("characters", [])) or "(ninguno definido)"
         )
-        locations = (
-            ", ".join(context.get("locations", [])) or "(ninguna definida)"
-        )
+        locations = ", ".join(context.get("locations", [])) or "(ninguna definida)"
         hints_text = (
             "\n".join(f"- {k}: {v}" for k, v in (hints or {}).items() if v)
             or "(sin pistas adicionales)"
@@ -113,7 +108,7 @@ RESUMEN ACUMULADO DE LA HISTORIA:
 
 Estás REGENERANDO el arco de una temporada ya en marcha."""
         return f"""Eres el showrunner de una serie narrativa. Tu única tarea es definir el ARCO
-NARRATIVO de la temporada {context.get('season_number')} de la serie "{context.get('series_name')}".
+NARRATIVO de la temporada {context.get("season_number")} de la serie "{context.get("series_name")}".
 
 BIBLIA DE LA SERIE:
 {bible_text}
@@ -135,7 +130,7 @@ dinámico y lo decide el guionista en su momento.
 
 REGLAS:
 - Escribe en español; los tres campos coherentes entre sí y con la biblia.
-{('- Coherente con el contenido ya desarrollado.' if developed_text else '')}
+{("- Coherente con el contenido ya desarrollado." if developed_text else "")}
 
 REGLAS DE FORMATO:
 - Devuelve SOLO JSON, sin texto fuera del JSON, sin campos adicionales.

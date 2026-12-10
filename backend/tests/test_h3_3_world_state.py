@@ -1,5 +1,3 @@
-import asyncio
-
 import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -28,7 +26,7 @@ from tests.test_h3_1_structure import (  # noqa: F401
     run,
     test_db_url,
 )
-from tests.test_h3_2_narrative import _seed_series_season_chapter, valid_chapter_payload
+from tests.test_h3_2_narrative import valid_chapter_payload
 
 
 def payload_with_events() -> dict:
@@ -87,7 +85,15 @@ async def _seed_full_world(session) -> tuple[int, int]:
     series = Series(name="S", bible={"tone": "drama"})
     session.add(series)
     await session.flush()
-    season = Season(series_id=series.id, number=1, arc={"premise": "Premisa del arco del test de la temporada.", "climax": "Clímax del arco del test de la temporada.", "resolution": "Resolución del arco del test de la temporada."})
+    season = Season(
+        series_id=series.id,
+        number=1,
+        arc={
+            "premise": "Premisa del arco del test de la temporada.",
+            "climax": "Clímax del arco del test de la temporada.",
+            "resolution": "Resolución del arco del test de la temporada.",
+        },
+    )
     session.add(season)
     await session.flush()
     chapter = Chapter(season_id=season.id, number=1)
@@ -126,6 +132,7 @@ def test_character_and_location_unique_per_series(fresh):
                 await locations.create(series_id, "sala")
             await session.rollback()
             assert (await characters.find_by_name(series_id, "JUAN")).name == "Juan"
+
     run(body())
 
 
@@ -144,6 +151,7 @@ def test_relationship_ordered_and_unique(fresh):
             with pytest.raises(IntegrityError):
                 await rels.create(series.id, c1.id, c2.id, "hermanos", "tenso")
             await session.rollback()
+
     run(body())
 
 
@@ -152,6 +160,7 @@ def test_relationship_ordered_and_unique(fresh):
 
 def test_validate_proposals_partial_rejection(fresh):
     """DEC-052: validate_proposals devuelve SOLO las válidas; no persiste nada."""
+
     async def body():
         async with make_session_maker(fresh)() as session:
             chapter_id, season_id = await _seed_full_world(session)
@@ -164,9 +173,10 @@ def test_validate_proposals_partial_rejection(fresh):
             assert len(valid) == 2
             assert all(p.type != "CHARACTER_LEAVES" for p in valid)
             # sin persistencia: la tabla de eventos queda vacía
-            assert await session.scalars(
-                select(Event).where(Event.chapter_id == chapter_id)
-            ).first() is None
+            assert (
+                await session.scalars(select(Event).where(Event.chapter_id == chapter_id)).first()
+                is None
+            )
 
 
 def test_validate_proposals_location_rejection(fresh):
@@ -178,9 +188,7 @@ def test_validate_proposals_location_rejection(fresh):
             service = WorldStateService(session, FakeProvider())
             structure = structure_with_events()
             structure.events[0].location = "CocinaInexistente"
-            valid = await service.validate_proposals(
-                chapter, season.series_id, structure.events
-            )
+            valid = await service.validate_proposals(chapter, season.series_id, structure.events)
             assert len(valid) == 2
             assert all(p.location != "CocinaInexistente" for p in valid)
 
@@ -198,14 +206,12 @@ def test_approve_freezes_snapshot_and_rolling_summary(fresh):
             # DEC-052: develop valida y devuelve propuestas; no persiste eventos
             assert len(result.proposals) == 2
             assert result.snapshot is None
-            events = (await session.scalars(
-                select(Event).where(Event.chapter_id == chapter_id)
-            )).all()
+            events = (
+                await session.scalars(select(Event).where(Event.chapter_id == chapter_id))
+            ).all()
             assert len(events) == 0
             # la aprobación recibe las propuestas y materializa los oficiales
-            approved = await service.approve_narrative(
-                chapter_id, proposals=result.proposals
-            )
+            approved = await service.approve_narrative(chapter_id, proposals=result.proposals)
             assert approved.chapter.narrative_status == "narrative_approved"
             assert sorted(approved.snapshot["characters_present"]) == ["Andres", "Juan"]
             assert "Sala" in approved.snapshot["locations_used"]
@@ -213,6 +219,7 @@ def test_approve_freezes_snapshot_and_rolling_summary(fresh):
             assert approved.rolling_summary.startswith("Resumen simulado")
             assert "CAPÍTULO 1 - RESUMEN" in provider.last_summary_prompt
             assert "CHARACTER_ARRIVES" in provider.last_summary_prompt
+
     run(body())
 
 
@@ -221,7 +228,15 @@ def test_rolling_summary_chains_from_previous_season(fresh):
         async with make_session_maker(fresh)() as session:
             chapter_id, season1_id = await _seed_full_world(session)
             series_id = (await session.get(Season, season1_id)).series_id
-            season2 = Season(series_id=series_id, number=2, arc={"premise": "Premisa del arco del test de la temporada.", "climax": "Clímax del arco del test de la temporada.", "resolution": "Resolución del arco del test de la temporada."})
+            season2 = Season(
+                series_id=series_id,
+                number=2,
+                arc={
+                    "premise": "Premisa del arco del test de la temporada.",
+                    "climax": "Clímax del arco del test de la temporada.",
+                    "resolution": "Resolución del arco del test de la temporada.",
+                },
+            )
             session.add(season2)
             await session.flush()
             ch2 = Chapter(season_id=season2.id, number=1)
@@ -234,6 +249,7 @@ def test_rolling_summary_chains_from_previous_season(fresh):
             await service.develop_chapter(ch2.id)
             await service.approve_narrative(ch2.id)
             assert "resumen final de la temporada 1" in provider.last_summary_prompt
+
     run(body())
 
 
@@ -247,6 +263,7 @@ def test_rolling_summary_upsert_single_row(fresh):
             rows = (await session.scalars(select(RollingSummary))).all()
             assert len(rows) == 1
             assert rows[0].summary == "segunda version del resumen"
+
     run(body())
 
 
@@ -264,6 +281,7 @@ def test_develop_rolls_back_no_events_on_llm_failure(fresh):
             chapter = await session.get(Chapter, chapter_id)
             assert chapter.narrative_status == "planned"
             assert await EventRepository(session).list_by_chapter(chapter_id) == []
+
     run(body())
 
 
@@ -286,6 +304,7 @@ def test_context_builder_v2_includes_world_state(fresh):
             )
             assert context["latest_snapshot"]["chapter_number"] == 1
             assert [c["name"] for c in context["characters"]] == ["Andres", "Juan"]
+
     run(body())
 
 
@@ -298,4 +317,5 @@ def test_snapshot_unique_per_chapter(fresh):
             with pytest.raises(IntegrityError):
                 await repo.save_snapshot(chapter_id, {"chapter_number": 1})
             await session.rollback()
+
     run(body())

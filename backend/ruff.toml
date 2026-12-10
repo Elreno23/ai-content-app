@@ -1,0 +1,26 @@
+# Configuración de ruff para ai-content (formato y limpieza básica).
+# El código vendido de ComfyUI y los entornos son dependencias: no se tocan.
+line-length = 100
+target-version = "py311"
+
+exclude = [
+    "app/services/comfy",
+    "venv311",
+    "venv_comfy",
+    ".venv",
+    "__pycache__",
+]
+
+[lint]
+# Reglas por defecto (E/F): errores de sintaxis + imports/variables sin usar.
+select = ["E4", "E7", "E9", "F"]
+
+[lint.per-file-ignores]
+# conftest.py configura sys.path ANTES de importar la app (patrón obligatorio).
+"tests/conftest.py" = ["E402"]
+# Los módulos de test definen su fixture `fresh` local (patrón pre-conftest,
+# legítimo para pytest): F811 lo confunde con redefinición.
+"tests/test_h3_2_narrative.py" = ["F811"]
+"tests/test_h3_3_world_state.py" = ["F811"]
+"tests/test_open06_visual_context.py" = ["F811"]
+"tests/test_h3_4_production.py" = ["F811"]

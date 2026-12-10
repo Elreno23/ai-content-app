@@ -15,7 +15,9 @@ class CharacterRelationship(Base):
     __tablename__ = "relationships"
     __table_args__ = (
         CheckConstraint("character_a_id < character_b_id", name="ck_relationships_ordered"),
-        UniqueConstraint("series_id", "character_a_id", "character_b_id", name="uq_relationships_series_pair"),
+        UniqueConstraint(
+            "series_id", "character_a_id", "character_b_id", name="uq_relationships_series_pair"
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

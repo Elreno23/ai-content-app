@@ -85,9 +85,7 @@ def test_log_event_and_state_change(caplog):
     rec = [r for r in caplog.records if r.getMessage() == "state.change"][0]
     assert rec.from_state == "planned"
     assert rec.to_state == "narrative_complete"
-    obs.validation_rejected(
-        "character", "Fantasma", "personaje inexistente", chapter_id=1
-    )
+    obs.validation_rejected("character", "Fantasma", "personaje inexistente", chapter_id=1)
     rec2 = [r for r in caplog.records if r.getMessage() == "validation.rejected"][0]
     assert rec2.levelname == "WARNING"
     assert rec2.proposed_name == "Fantasma"

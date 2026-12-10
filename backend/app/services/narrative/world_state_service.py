@@ -29,9 +29,7 @@ logger = logging.getLogger(__name__)
 
 
 class WorldStateService:
-    def __init__(
-        self, db: AsyncSession, llm_provider: BaseAIProvider
-    ) -> None:
+    def __init__(self, db: AsyncSession, llm_provider: BaseAIProvider) -> None:
         self.db = db
         self.provider = llm_provider
         self.character_repo = CharacterRepository(db)
@@ -54,15 +52,19 @@ class WorldStateService:
             for name in proposal.characters:
                 if await self.character_repo.find_by_name(series_id, name) is None:
                     reasons.append(f"character inexistente: '{name}'")
-            if proposal.location is not None and await self.location_repo.find_by_name(
-                series_id, proposal.location
-            ) is None:
+            if (
+                proposal.location is not None
+                and await self.location_repo.find_by_name(series_id, proposal.location) is None
+            ):
                 reasons.append(f"location inexistente: '{proposal.location}'")
             if reasons:
                 log_event(
-                    "validation.rejected", level=logging.WARNING,
-                    kind="event.proposal", proposed_name=proposal.type,
-                    reason="; ".join(reasons), chapter_id=chapter.id,
+                    "validation.rejected",
+                    level=logging.WARNING,
+                    kind="event.proposal",
+                    proposed_name=proposal.type,
+                    reason="; ".join(reasons),
+                    chapter_id=chapter.id,
                 )
                 continue
             valid.append(proposal)
@@ -84,30 +86,36 @@ class WorldStateService:
                 if character is None:
                     reasons = f"character inexistente: '{name}'"
                     log_event(
-                        "validation.rejected", level=logging.WARNING,
-                        kind="event.materialize", proposed_name=proposal.type,
-                        reason=reasons, chapter_id=chapter.id,
+                        "validation.rejected",
+                        level=logging.WARNING,
+                        kind="event.materialize",
+                        proposed_name=proposal.type,
+                        reason=reasons,
+                        chapter_id=chapter.id,
                     )
                     break
                 characters.append(character)
             else:
                 location_id = None
                 if proposal.location is not None:
-                    location = await self.location_repo.find_by_name(
-                        series_id, proposal.location
-                    )
+                    location = await self.location_repo.find_by_name(series_id, proposal.location)
                     if location is None:
                         log_event(
-                            "validation.rejected", level=logging.WARNING,
-                            kind="event.materialize", proposed_name=proposal.type,
+                            "validation.rejected",
+                            level=logging.WARNING,
+                            kind="event.materialize",
+                            proposed_name=proposal.type,
                             reason=f"location inexistente: '{proposal.location}'",
                             chapter_id=chapter.id,
                         )
                         continue
                     location_id = location.id
                 event = await self.event_repo.create(
-                    chapter.id, proposal.type, proposal.description,
-                    location_id, characters,
+                    chapter.id,
+                    proposal.type,
+                    proposal.description,
+                    location_id,
+                    characters,
                 )
                 events.append(event)
         return events
@@ -121,22 +129,15 @@ class WorldStateService:
         if chapter is None:
             raise ValueError(f"Capítulo {chapter_id} no encontrado")
         events = await self.event_repo.list_by_chapter(chapter_id)
-        characters_present = sorted(
-            {c.name for event in events for c in event.characters}
-        )
-        locations_used = sorted(
-            {e.location.name for e in events if e.location is not None}
-        )
+        characters_present = sorted({c.name for event in events for c in event.characters})
+        locations_used = sorted({e.location.name for e in events if e.location is not None})
         payload = {
             "chapter_number": chapter.number,
             "chapter_summary": chapter.summary,
             "narrative_status": chapter.narrative_status,
             "characters_present": characters_present,
             "locations_used": locations_used,
-            "events": [
-                {"id": e.id, "type": e.type, "description": e.description}
-                for e in events
-            ],
+            "events": [{"id": e.id, "type": e.type, "description": e.description} for e in events],
         }
         await self.world_state_repo.save_snapshot(chapter_id, payload)
         return payload
@@ -160,9 +161,7 @@ class WorldStateService:
                 .limit(1)
             )
             if previous_season is not None:
-                previous = await self.world_state_repo.get_rolling_summary(
-                    previous_season.id
-                )
+                previous = await self.world_state_repo.get_rolling_summary(previous_season.id)
         previous_text = previous.summary if previous else "Sin historia previa."
         events = await self.event_repo.list_by_chapter(chapter.id)
         events_text = (

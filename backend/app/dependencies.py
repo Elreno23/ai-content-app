@@ -14,7 +14,7 @@ from pathlib import Path
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import Settings, get_settings
+from app.core.config import get_settings
 from app.db.connection import get_db
 from app.services.ai.base_ai import BaseAIProvider
 from app.services.ai.providers.ollama_provider import OllamaProvider
@@ -25,11 +25,6 @@ from app.services.narrative.season_service import SeasonService
 from app.services.narrative.series_service import SeriesService
 from app.services.narrative.visual_service import VisualService
 from app.services.narrative.world_state_service import WorldStateService
-
-
-@lru_cache
-def get_settings() -> Settings:
-    return Settings()
 
 
 @lru_cache

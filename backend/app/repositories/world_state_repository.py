@@ -4,7 +4,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.chapter import Chapter
-from app.models.event import Event
 from app.models.season import Season
 from app.models.rolling_summary import RollingSummary
 from app.models.world_state_snapshot import WorldStateSnapshot
@@ -44,9 +43,7 @@ class WorldStateRepository(BaseWorldStateRepository):
 
     async def get_snapshot(self, chapter_id: int) -> WorldStateSnapshot | None:
         return await self.db.scalar(
-            select(WorldStateSnapshot).where(
-                WorldStateSnapshot.chapter_id == chapter_id
-            )
+            select(WorldStateSnapshot).where(WorldStateSnapshot.chapter_id == chapter_id)
         )
 
     async def get_latest_snapshot_for_series(self, series_id: int) -> WorldStateSnapshot | None:

@@ -4,8 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.character import Character
-from app.models.event import Event, event_characters
-from app.models.location import Location
+from app.models.event import Event
 
 
 class BaseEventRepository(ABC):
@@ -49,7 +48,8 @@ class EventRepository(BaseEventRepository):
         return event
 
     async def list_by_chapter(self, chapter_id: int) -> list[Event]:
-        return( await self.db.scalars(
-            select(Event).where(Event.chapter_id == chapter_id).order_by(Event.id)
-        )).all()
-        
+        return (
+            await self.db.scalars(
+                select(Event).where(Event.chapter_id == chapter_id).order_by(Event.id)
+            )
+        ).all()

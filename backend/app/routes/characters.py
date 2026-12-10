@@ -29,9 +29,7 @@ LOCATION_NAME_UNIQUE_CONSTRAINT = "uq_locations_series_name"
 def _is_unique_violation(exc: IntegrityError, constraint_name: str) -> bool:
     orig = exc.orig
     constraint = getattr(orig, "constraint_name", None)
-    return constraint == constraint_name or (
-        constraint is None and constraint_name in str(orig)
-    )
+    return constraint == constraint_name or (constraint is None and constraint_name in str(orig))
 
 
 async def _series_repo(db: AsyncSession = Depends(get_db)) -> SeriesRepository:
@@ -113,8 +111,7 @@ async def delete_character(
     # y capítulos aprobados cuyas relaciones históricas deben conservarse.
     raise HTTPException(
         status_code=status.HTTP_409_CONFLICT,
-        detail="El catálogo de la serie no admite borrado físico "
-               "(integridad histórica).",
+        detail="El catálogo de la serie no admite borrado físico (integridad histórica).",
     )
 
 
@@ -133,9 +130,7 @@ async def create_location(
     if await series_repo.get(series_id) is None:
         raise NotFoundError(f"La serie {series_id} no existe.")
     try:
-        location = await repo.create(
-            series_id, body.name, body.description, body.visual_prompt
-        )
+        location = await repo.create(series_id, body.name, body.description, body.visual_prompt)
         await db.commit()
     except IntegrityError as e:
         await db.rollback()
@@ -182,6 +177,5 @@ async def delete_location(
         raise NotFoundError(f"La ubicación {location_id} no existe.")
     raise HTTPException(
         status_code=status.HTTP_409_CONFLICT,
-        detail="El catálogo de la serie no admite borrado físico "
-               "(integridad histórica).",
+        detail="El catálogo de la serie no admite borrado físico (integridad histórica).",
     )

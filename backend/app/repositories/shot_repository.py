@@ -8,9 +8,7 @@ from app.models.shot import Shot
 
 class BaseShotRepository(ABC):
     @abstractmethod
-    async def create(
-        self, beat_id: int, number: int, description: str
-    ) -> Shot:
+    async def create(self, beat_id: int, number: int, description: str) -> Shot:
         raise NotImplementedError
 
     @abstractmethod
@@ -40,13 +38,10 @@ class ShotRepository(BaseShotRepository):
         return await self.db.get(Shot, shot_id)
 
     async def list_by_beat(self, beat_id: int) -> list[Shot]:
-        return( await self.db.scalars(
-            select(Shot).where(Shot.beat_id == beat_id).order_by(Shot.number)
-        )).all()
-        
+        return (
+            await self.db.scalars(select(Shot).where(Shot.beat_id == beat_id).order_by(Shot.number))
+        ).all()
 
     async def next_number(self, beat_id: int) -> int:
-        current = await self.db.scalar(
-            select(func.max(Shot.number)).where(Shot.beat_id == beat_id)
-        )
+        current = await self.db.scalar(select(func.max(Shot.number)).where(Shot.beat_id == beat_id))
         return (current or 0) + 1

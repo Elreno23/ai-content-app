@@ -14,7 +14,9 @@ event_characters = Table(
     "event_characters",
     Base.metadata,
     Column("event_id", Integer, ForeignKey("events.id", ondelete="CASCADE"), primary_key=True),
-    Column("character_id", Integer, ForeignKey("characters.id", ondelete="CASCADE"), primary_key=True),
+    Column(
+        "character_id", Integer, ForeignKey("characters.id", ondelete="CASCADE"), primary_key=True
+    ),
 )
 
 

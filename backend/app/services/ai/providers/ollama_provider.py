@@ -64,8 +64,10 @@ class OllamaProvider(BaseAIProvider):
         Nunca retorna valores de error.
         """
         with log_op(
-            "llm.call", call="chapter_structure",
-            model=self.model_name, output="chapter_structure",
+            "llm.call",
+            call="chapter_structure",
+            model=self.model_name,
+            output="chapter_structure",
         ):
             payload = {
                 "model": self.model_name,
@@ -86,35 +88,26 @@ class OllamaProvider(BaseAIProvider):
                         headers={"Content-Type": "application/json"},
                     )
             except httpx.TimeoutException as e:
-                raise LLMTimeoutError(
-                    "Ollama tardó demasiado en generar el capítulo."
-                ) from e
+                raise LLMTimeoutError("Ollama tardó demasiado en generar el capítulo.") from e
             except httpx.ConnectError as e:
                 raise LLMConnectionError(
                     "No se pudo conectar con Ollama. ¿Está el servidor levantado?"
                 ) from e
             except httpx.HTTPError as e:
-                raise LLMConnectionError(
-                    f"Fallo de red contra Ollama: {e}"
-                ) from e
+                raise LLMConnectionError(f"Fallo de red contra Ollama: {e}") from e
 
             if response.status_code != 200:
                 raise LLMResponseError(
-                    f"Error en Ollama (status {response.status_code}): "
-                    f"{response.text[:200]}"
+                    f"Error en Ollama (status {response.status_code}): {response.text[:200]}"
                 )
 
             try:
                 data = response.json()
             except ValueError as e:
-                raise LLMResponseError(
-                    "La respuesta de Ollama no es un JSON válido"
-                ) from e
+                raise LLMResponseError("La respuesta de Ollama no es un JSON válido") from e
 
             if "message" not in data:
-                raise LLMResponseError(
-                    f"Respuesta de Ollama inesperada: {str(data)[:200]}"
-                )
+                raise LLMResponseError(f"Respuesta de Ollama inesperada: {str(data)[:200]}")
 
             raw_json = data["message"].get("content")
             if not isinstance(raw_json, str) or not raw_json:
@@ -126,9 +119,7 @@ class OllamaProvider(BaseAIProvider):
                 output = ChapterOutput.model_validate_json(raw_json)
                 return output.chapter
             except ValidationError as e:
-                logger.error(
-                    "Pydantic falló al validar el capítulo del LLM: %s", e
-                )
+                logger.error("Pydantic falló al validar el capítulo del LLM: %s", e)
                 logger.error("Texto crudo del LLM: %s", raw_json)
                 raise LLMResponseError(
                     "El LLM produjo un capítulo que no cumple CHAPTER_SCHEMA",
@@ -137,8 +128,10 @@ class OllamaProvider(BaseAIProvider):
 
     async def generate_rolling_summary(self, prompt: str) -> str:
         with log_op(
-            "llm.call", call="rolling_summary",
-            model=self.model_name, output="text",
+            "llm.call",
+            call="rolling_summary",
+            model=self.model_name,
+            output="text",
         ):
             payload = {
                 "model": self.model_name,
@@ -163,27 +156,20 @@ class OllamaProvider(BaseAIProvider):
                     "No se pudo conectar con Ollama. ¿Está el servidor levantado?"
                 ) from e
             except httpx.HTTPError as e:
-                raise LLMConnectionError(
-                    f"Fallo de red contra Ollama: {e}"
-                ) from e
+                raise LLMConnectionError(f"Fallo de red contra Ollama: {e}") from e
 
             if response.status_code != 200:
                 raise LLMResponseError(
-                    f"Error en Ollama (status {response.status_code}): "
-                    f"{response.text[:200]}"
+                    f"Error en Ollama (status {response.status_code}): {response.text[:200]}"
                 )
 
             try:
                 data = response.json()
             except ValueError as e:
-                raise LLMResponseError(
-                    "La respuesta de Ollama no es un JSON válido"
-                ) from e
+                raise LLMResponseError("La respuesta de Ollama no es un JSON válido") from e
 
             if "message" not in data:
-                raise LLMResponseError(
-                    f"Respuesta de Ollama inesperada: {str(data)[:200]}"
-                )
+                raise LLMResponseError(f"Respuesta de Ollama inesperada: {str(data)[:200]}")
 
             summary = data["message"].get("content")
             if not isinstance(summary, str) or not summary.strip():
@@ -199,15 +185,22 @@ class OllamaProvider(BaseAIProvider):
         self, beat_text: str, visual_context: dict, token_limit: int | None
     ) -> str:
         with log_op(
-            "llm.call", call="image_prompt",
-            model=self.model_name, output="image_prompt",
+            "llm.call",
+            call="image_prompt",
+            model=self.model_name,
+            output="image_prompt",
             token_limit=token_limit,
         ):
             payload = {
                 "model": self.model_name,
-                "messages": [{"role": "user", "content": self._image_prompt_instruction(
-                    beat_text, visual_context, token_limit
-                )}],
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": self._image_prompt_instruction(
+                            beat_text, visual_context, token_limit
+                        ),
+                    }
+                ],
                 "stream": False,
                 "think": False,
                 "options": {**self.generation_options, "num_predict": 300, "temperature": 0.3},
@@ -228,24 +221,17 @@ class OllamaProvider(BaseAIProvider):
                     "No se pudo conectar con Ollama. ¿Está el servidor levantado?"
                 ) from e
             except httpx.HTTPError as e:
-                raise LLMConnectionError(
-                    f"Fallo de red contra Ollama: {e}"
-                ) from e
+                raise LLMConnectionError(f"Fallo de red contra Ollama: {e}") from e
             if response.status_code != 200:
                 raise LLMResponseError(
-                    f"Error en Ollama (status {response.status_code}): "
-                    f"{response.text[:200]}"
+                    f"Error en Ollama (status {response.status_code}): {response.text[:200]}"
                 )
             try:
                 data = response.json()
             except ValueError as e:
-                raise LLMResponseError(
-                    "La respuesta de Ollama no es un JSON válido"
-                ) from e
+                raise LLMResponseError("La respuesta de Ollama no es un JSON válido") from e
             if "message" not in data:
-                raise LLMResponseError(
-                    f"Respuesta de Ollama inesperada: {str(data)[:200]}"
-                )
+                raise LLMResponseError(f"Respuesta de Ollama inesperada: {str(data)[:200]}")
             prompt = data["message"].get("content")
             if not isinstance(prompt, str) or not prompt.strip():
                 raise LLMResponseError(
@@ -255,9 +241,7 @@ class OllamaProvider(BaseAIProvider):
             # VisualService (punto único, ver app/services/ai/prompt_utils.py).
             return prompt.strip().strip('"')
 
-    async def generate_series_definition(
-        self, prompt: str
-    ) -> SeriesDefinitionStructure:
+    async def generate_series_definition(self, prompt: str) -> SeriesDefinitionStructure:
         """Genera la definición narrativa de una serie (PL-A1).
 
         Contrato: en éxito retorna la definición validada contra
@@ -266,8 +250,10 @@ class OllamaProvider(BaseAIProvider):
         capítulo de contexto típico (num_predict 8192, medido en PL-A1).
         """
         with log_op(
-            "llm.call", call="series_definition",
-            model=self.model_name, output="series_definition",
+            "llm.call",
+            call="series_definition",
+            model=self.model_name,
+            output="series_definition",
         ):
             payload = {
                 "model": self.model_name,
@@ -293,25 +279,18 @@ class OllamaProvider(BaseAIProvider):
                     "No se pudo conectar con Ollama. ¿Está el servidor levantado?"
                 ) from e
             except httpx.HTTPError as e:
-                raise LLMConnectionError(
-                    f"Fallo de red contra Ollama: {e}"
-                ) from e
+                raise LLMConnectionError(f"Fallo de red contra Ollama: {e}") from e
 
             if response.status_code != 200:
                 raise LLMResponseError(
-                    f"Error en Ollama (status {response.status_code}): "
-                    f"{response.text[:200]}"
+                    f"Error en Ollama (status {response.status_code}): {response.text[:200]}"
                 )
             try:
                 data = response.json()
             except ValueError as e:
-                raise LLMResponseError(
-                    "La respuesta de Ollama no es un JSON válido"
-                ) from e
+                raise LLMResponseError("La respuesta de Ollama no es un JSON válido") from e
             if "message" not in data:
-                raise LLMResponseError(
-                    f"Respuesta de Ollama inesperada: {str(data)[:200]}"
-                )
+                raise LLMResponseError(f"Respuesta de Ollama inesperada: {str(data)[:200]}")
             raw_json = data["message"].get("content")
             if not isinstance(raw_json, str) or not raw_json:
                 raise LLMResponseError(
@@ -321,13 +300,10 @@ class OllamaProvider(BaseAIProvider):
                 output = SeriesDefinitionOutput.model_validate_json(raw_json)
                 return output.series_definition
             except ValidationError as e:
-                logger.error(
-                    "Pydantic falló al validar la definición de serie del LLM: %s", e
-                )
+                logger.error("Pydantic falló al validar la definición de serie del LLM: %s", e)
                 logger.error("Texto crudo del LLM: %s", raw_json)
                 raise LLMResponseError(
-                    "El LLM produjo una definición que no cumple "
-                    "SERIES_DEFINITION_SCHEMA",
+                    "El LLM produjo una definición que no cumple SERIES_DEFINITION_SCHEMA",
                     raw_detail=raw_json,
                 ) from e
 
@@ -338,8 +314,10 @@ class OllamaProvider(BaseAIProvider):
         PLANNING_SCHEMA. En fallo lanza LLMProviderError o subclase.
         """
         with log_op(
-            "llm.call", call="season_plan",
-            model=self.model_name, output="season_plan",
+            "llm.call",
+            call="season_plan",
+            model=self.model_name,
+            output="season_plan",
         ):
             payload = {
                 "model": self.model_name,
@@ -365,25 +343,18 @@ class OllamaProvider(BaseAIProvider):
                     "No se pudo conectar con Ollama. ¿Está el servidor levantado?"
                 ) from e
             except httpx.HTTPError as e:
-                raise LLMConnectionError(
-                    f"Fallo de red contra Ollama: {e}"
-                ) from e
+                raise LLMConnectionError(f"Fallo de red contra Ollama: {e}") from e
 
             if response.status_code != 200:
                 raise LLMResponseError(
-                    f"Error en Ollama (status {response.status_code}): "
-                    f"{response.text[:200]}"
+                    f"Error en Ollama (status {response.status_code}): {response.text[:200]}"
                 )
             try:
                 data = response.json()
             except ValueError as e:
-                raise LLMResponseError(
-                    "La respuesta de Ollama no es un JSON válido"
-                ) from e
+                raise LLMResponseError("La respuesta de Ollama no es un JSON válido") from e
             if "message" not in data:
-                raise LLMResponseError(
-                    f"Respuesta de Ollama inesperada: {str(data)[:200]}"
-                )
+                raise LLMResponseError(f"Respuesta de Ollama inesperada: {str(data)[:200]}")
             raw_json = data["message"].get("content")
             if not isinstance(raw_json, str) or not raw_json:
                 raise LLMResponseError(
@@ -393,9 +364,7 @@ class OllamaProvider(BaseAIProvider):
                 output = SeasonPlanOutput.model_validate_json(raw_json)
                 return output.season_plan
             except ValidationError as e:
-                logger.error(
-                    "Pydantic falló al validar el arco de temporada del LLM: %s", e
-                )
+                logger.error("Pydantic falló al validar el arco de temporada del LLM: %s", e)
                 logger.error("Texto crudo del LLM: %s", raw_json)
                 raise LLMResponseError(
                     "El LLM produjo un arco que no cumple PLANNING_SCHEMA",

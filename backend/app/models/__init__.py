@@ -12,3 +12,21 @@ from app.models.world_state_snapshot import WorldStateSnapshot
 from app.models.rolling_summary import RollingSummary
 from app.models.shot import Shot
 from app.models.generation import Generation
+
+__all__ = [
+    "Base",
+    "Series",
+    "Season",
+    "Chapter",
+    "Scene",
+    "Beat",
+    "Character",
+    "Location",
+    "CharacterRelationship",
+    "Event",
+    "event_characters",
+    "WorldStateSnapshot",
+    "RollingSummary",
+    "Shot",
+    "Generation",
+]

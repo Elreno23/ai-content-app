@@ -62,9 +62,7 @@ async def generate_series_proposal(
     )
 
 
-@router.post(
-    "/define", response_model=SeriesCreatedOut, status_code=status.HTTP_201_CREATED
-)
+@router.post("/define", response_model=SeriesCreatedOut, status_code=status.HTTP_201_CREATED)
 async def define_series_from_proposal(
     body: SeriesApprovalIn,
     service: SeriesService = Depends(get_series_service),
@@ -79,7 +77,7 @@ async def define_series_from_proposal(
     return SeriesCreatedOut(
         series=series,
         characters=[CharacterOut.model_validate(c) for c in characters],
-        locations=[LocationOut.model_validate(l) for l in locations],
+        locations=[LocationOut.model_validate(loc) for loc in locations],
     )
 
 
@@ -89,9 +87,7 @@ async def list_series(repo: SeriesRepository = Depends(_repo)) -> list[SeriesOut
 
 
 @router.get("/{series_id}", response_model=SeriesOut)
-async def get_series(
-    series_id: int, repo: SeriesRepository = Depends(_repo)
-) -> SeriesOut:
+async def get_series(series_id: int, repo: SeriesRepository = Depends(_repo)) -> SeriesOut:
     series = await repo.get(series_id)
     if series is None:
         raise NotFoundError(f"La serie {series_id} no existe.")
@@ -121,7 +117,7 @@ async def delete_series(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="La serie tiene contenido desarrollado y no puede "
-                   "eliminarse (integridad histórica).",
+            "eliminarse (integridad histórica).",
         )
     if not await repo.delete(series_id):
         raise NotFoundError(f"La serie {series_id} no existe.")

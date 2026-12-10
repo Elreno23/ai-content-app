@@ -8,9 +8,7 @@ from app.models.season import Season
 
 class BaseSeasonRepository(ABC):
     @abstractmethod
-    async def create(
-        self, series_id: int, number: int, title: str | None = None
-    ) -> Season:
+    async def create(self, series_id: int, number: int, title: str | None = None) -> Season:
         raise NotImplementedError
 
     @abstractmethod
@@ -36,9 +34,7 @@ class SeasonRepository(BaseSeasonRepository):
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
 
-    async def create(
-        self, series_id: int, number: int, title: str | None = None
-    ) -> Season:
+    async def create(self, series_id: int, number: int, title: str | None = None) -> Season:
         season = Season(series_id=series_id, number=number, title=title)
         self.db.add(season)
         await self.db.flush()
@@ -48,12 +44,11 @@ class SeasonRepository(BaseSeasonRepository):
         return await self.db.get(Season, season_id)
 
     async def list_by_series(self, series_id: int) -> list[Season]:
-        return (await self.db.scalars(
-            select(Season)
-            .where(Season.series_id == series_id)
-            .order_by(Season.number)
-        )).all()
-        
+        return (
+            await self.db.scalars(
+                select(Season).where(Season.series_id == series_id).order_by(Season.number)
+            )
+        ).all()
 
     async def next_number(self, series_id: int) -> int:
         current = await self.db.scalar(

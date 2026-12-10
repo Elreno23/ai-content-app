@@ -34,8 +34,11 @@ TEST_DB_URL = DEV_URL.rsplit("/", 1)[0] + "/ai_content_test"
 def _psycopg2_connect(dbname: str):
     u = urllib.parse.urlparse(DEV_URL.replace("+asyncpg", "+psycopg2"))
     return psycopg2.connect(
-        dbname=dbname, user=u.username, password=u.password,
-        host=u.hostname, port=u.port,
+        dbname=dbname,
+        user=u.username,
+        password=u.password,
+        host=u.hostname,
+        port=u.port,
     )
 
 
@@ -73,26 +76,36 @@ class FakeProvider:
                 "summary": f"Resumen de la escena número {n} del test.",
                 "location": None,
                 "beats": [
-                    {"number": 1, "content": f"Primer beat de la escena {n} del test.", "characters": []},
-                    {"number": 2, "content": f"Segundo beat de la escena {n} del test.", "characters": []},
+                    {
+                        "number": 1,
+                        "content": f"Primer beat de la escena {n} del test.",
+                        "characters": [],
+                    },
+                    {
+                        "number": 2,
+                        "content": f"Segundo beat de la escena {n} del test.",
+                        "characters": [],
+                    },
                 ],
             }
 
-        return ChapterOutput.model_validate({
-            "chapter": {
-                "title": "Cap título",
-                "summary": "Resumen del capítulo generado por el LLM fake.",
-                "scenes": [scene(1), scene(2), scene(3), scene(4)],
-                "events": [
-                    {
-                        "type": "CHARACTER_ARRIVES",
-                        "description": "Un personaje llega a la escena inicial del test.",
-                        "characters": [],
-                        "location": None,
-                    }
-                ],
+        return ChapterOutput.model_validate(
+            {
+                "chapter": {
+                    "title": "Cap título",
+                    "summary": "Resumen del capítulo generado por el LLM fake.",
+                    "scenes": [scene(1), scene(2), scene(3), scene(4)],
+                    "events": [
+                        {
+                            "type": "CHARACTER_ARRIVES",
+                            "description": "Un personaje llega a la escena inicial del test.",
+                            "characters": [],
+                            "location": None,
+                        }
+                    ],
+                }
             }
-        }).chapter
+        ).chapter
 
     async def generate_rolling_summary(self, prompt: str) -> str:
         self.summary_calls += 1

@@ -67,9 +67,7 @@ def test_chapter_structure_success_returns_chapter(monkeypatch):
         assert body["model"] == MODEL_NAME
         assert body["think"] is False
         assert body["options"]["num_ctx"] == GENERATION_OPTIONS["num_ctx"]
-        return httpx.Response(
-            200, json={"message": {"content": json.dumps(VALID_CHAPTER_PAYLOAD)}}
-        )
+        return httpx.Response(200, json={"message": {"content": json.dumps(VALID_CHAPTER_PAYLOAD)}})
 
     provider = mock_client(monkeypatch, handler)
     result = run(provider.generate_chapter_structure("prompt de capitulo"))
@@ -78,9 +76,13 @@ def test_chapter_structure_success_returns_chapter(monkeypatch):
 
 
 def test_chapter_structure_schema_violation_raises_with_raw_detail(monkeypatch):
-    broken = {"chapter": {"title": None, "summary": "ok", "scenes": [
-        {"number": 2, "title": None, "summary": "x" * 20, "beats": []}
-    ]}}
+    broken = {
+        "chapter": {
+            "title": None,
+            "summary": "ok",
+            "scenes": [{"number": 2, "title": None, "summary": "x" * 20, "beats": []}],
+        }
+    }
 
     def handler(request):
         return httpx.Response(200, json={"message": {"content": json.dumps(broken)}})

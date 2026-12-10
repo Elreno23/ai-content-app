@@ -14,8 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NarrativeStateError, NotFoundError
 from app.core.logging import (
-    log_op, log_event, state_change, validation_rejected,
-    tx_commit, tx_rollback,
+    log_op,
+    state_change,
+    validation_rejected,
+    tx_commit,
+    tx_rollback,
 )
 from app.models.character import Character
 from app.repositories.beat_repository import BeatRepository
@@ -88,9 +91,7 @@ class ChapterService:
             structure = await self.provider.generate_chapter_structure(prompt)
             try:
                 season = await self.season_repo.get(chapter.season_id)
-                resolve_warnings = await self._persist_structure(
-                    chapter, structure, season.series_id
-                )
+                await self._persist_structure(chapter, structure, season.series_id)
                 # DEC-052: el desarrollo NO persiste eventos; valida las
                 # propuestas y las devuelve para que el frontend las retenga
                 # hasta la aprobación narrativa.
@@ -99,22 +100,17 @@ class ChapterService:
                 )
                 from_state = chapter.narrative_status
                 chapter.narrative_status = "narrative_complete"
-                state_change("chapter", chapter.id, from_state,
-                             chapter.narrative_status)
+                state_change("chapter", chapter.id, from_state, chapter.narrative_status)
                 await self.db.commit()
                 tx_commit("chapter", chapter.id, "chapter.develop")
             except Exception as e:
                 await self.db.rollback()
-                tx_rollback("chapter", chapter.id, "chapter.develop",
-                            error=type(e).__name__)
+                tx_rollback("chapter", chapter.id, "chapter.develop", error=type(e).__name__)
                 raise
-            op.add(status=chapter.narrative_status,
-                   proposals=len(proposals))
+            op.add(status=chapter.narrative_status, proposals=len(proposals))
             return ChapterDevelopmentResult(chapter=chapter, proposals=proposals)
 
-    async def develop_next_chapter(
-        self, season_id: int
-    ) -> ChapterDevelopmentResult:
+    async def develop_next_chapter(self, season_id: int) -> ChapterDevelopmentResult:
         """Crea el siguiente capítulo y lo desarrolla dinámicamente (PL-B1).
 
         Sin lista anticipada: el número lo asigna la temporada (next_number),
@@ -157,34 +153,36 @@ class ChapterService:
                 valid = await self.world_state.validate_proposals(
                     chapter, season.series_id, proposals or []
                 )
-                events = await self.world_state.materialize_events(
-                    chapter, season.series_id, valid
-                )
+                events = await self.world_state.materialize_events(chapter, season.series_id, valid)
                 snapshot = await self.world_state.freeze_chapter_state(chapter_id)
                 rolling = await self.world_state.update_rolling_summary(season.id, chapter)
                 from_state = chapter.narrative_status
                 chapter.narrative_status = "narrative_approved"
-                state_change("chapter", chapter.id, from_state,
-                             chapter.narrative_status)
+                state_change("chapter", chapter.id, from_state, chapter.narrative_status)
                 await self.db.commit()
                 tx_commit("chapter", chapter.id, "chapter.approve")
             except Exception as e:
                 await self.db.rollback()
-                tx_rollback("chapter", chapter.id, "chapter.approve",
-                            error=type(e).__name__)
+                tx_rollback("chapter", chapter.id, "chapter.approve", error=type(e).__name__)
                 raise
-            op.add(status=chapter.narrative_status,
-                   events_created=len(events),
-                   rolling_chars=len(rolling))
+            op.add(
+                status=chapter.narrative_status,
+                events_created=len(events),
+                rolling_chars=len(rolling),
+            )
             return ChapterDevelopmentResult(
-                chapter=chapter, snapshot=snapshot, rolling_summary=rolling,
+                chapter=chapter,
+                snapshot=snapshot,
+                rolling_summary=rolling,
                 events_created=len(events),
             )
-    '''REFACTORIZAR: CREAR CLASE: 
+
+    """REFACTORIZAR: CREAR CLASE: 
     class NameResolution:
     entity_id: int | None = None
-    warning: str | None = None'''
-    #EVITAMOS TUPLAS -> MAS LEGIBLE
+    warning: str | None = None"""
+
+    # EVITAMOS TUPLAS -> MAS LEGIBLE
     async def _resolve_name(
         self, series_id: int, kind: str, name: str | None
     ) -> tuple[int | None, str | None]:
@@ -209,12 +207,9 @@ class ChapterService:
         chapter.title = structure.title
         chapter.summary = structure.summary
         for scene_data in structure.scenes:
-            location_id, w = await self._resolve_name(
-                series_id, "location", scene_data.location
-            )
+            location_id, w = await self._resolve_name(series_id, "location", scene_data.location)
             if w:
-                validation_rejected("scene.location", scene_data.location, w,
-                                    chapter_id=chapter.id)
+                validation_rejected("scene.location", scene_data.location, w, chapter_id=chapter.id)
                 warnings.append(f"escena {scene_data.number}: {w}")
             scene = await self.scene_repo.create(
                 chapter.id,
@@ -227,12 +222,9 @@ class ChapterService:
             for beat_data in scene_data.beats:
                 beat_characters: list[Character] = []
                 for name in beat_data.characters:
-                    character_id, w = await self._resolve_name(
-                        series_id, "character", name
-                    )
+                    character_id, w = await self._resolve_name(series_id, "character", name)
                     if w:
-                        validation_rejected("beat.characters", name, w,
-                                            chapter_id=chapter.id)
+                        validation_rejected("beat.characters", name, w, chapter_id=chapter.id)
                         warnings.append(f"beat {scene_data.number}.{beat_data.number}: {w}")
                         continue
                     character = await self.character_repo.get(character_id)
@@ -240,16 +232,19 @@ class ChapterService:
                 # relación M:N asignada en estado pendiente (antes del flush):
                 # evita el lazy load fuera de contexto async (lección Event)
                 await self.beat_repo.create(
-                    scene.id, beat_data.number, beat_data.content,
+                    scene.id,
+                    beat_data.number,
+                    beat_data.content,
                     characters=beat_characters,
                 )
         return warnings
 
     def _build_development_prompt(self, context: dict) -> str:
         bible = context.get("bible") or {}
-        bible_text = ", ".join(
-            f"{k}: {v}" for k, v in bible.items() if v is not None
-        ) or "Sin biblia definida"
+        bible_text = (
+            ", ".join(f"{k}: {v}" for k, v in bible.items() if v is not None)
+            or "Sin biblia definida"
+        )
         previous = context.get("previous_chapters") or []
         previous_text = (
             "\n".join(
@@ -259,15 +254,12 @@ class ChapterService:
             or "Este es el primer capítulo de la temporada."
         )
         existing_characters = (
-            ", ".join(c["name"] for c in context.get("characters", []))
-            or "(ninguno definido)"
+            ", ".join(c["name"] for c in context.get("characters", [])) or "(ninguno definido)"
         )
-        existing_locations = (
-            ", ".join(context.get("locations", [])) or "(ninguna definida)"
-        )
+        existing_locations = ", ".join(context.get("locations", [])) or "(ninguna definida)"
         return f"""Eres el guionista técnico de una serie narrativa. Tu única tarea es desarrollar
-el capítulo {context.get('chapter_number')} de la temporada {context.get('season_number')} de la serie
-"{context.get('series_name')}".
+el capítulo {context.get("chapter_number")} de la temporada {context.get("season_number")} de la serie
+"{context.get("series_name")}".
 
 BIBLIA DE LA SERIE:
 {bible_text}

@@ -38,6 +38,7 @@ VALID_PROPOSAL = {
 
 def _definition_provider():
     """Reemplaza el FakeProvider del fixture por uno que sabe de propuestas."""
+
     class FakeDefinitionProvider:
         async def generate_series_definition(self, prompt: str):
             return SeriesDefinitionOutput.model_validate(
@@ -94,15 +95,18 @@ def test_define_creates_series_from_proposal(client):
 
     # catálogo materializado
     assert [c["name"] for c in body["characters"]] == ["Ana"]
-    assert [l["name"] for l in body["locations"]] == ["Embajada"]
+    assert [loc["name"] for loc in body["locations"]] == ["Embajada"]
     assert [c["name"] for c in tc.get(f"/series/{sid}/characters").json()] == ["Ana"]
 
     # override de nombre y límite
-    r = tc.post("/series/define", json={
-        "definition": VALID_PROPOSAL,
-        "name": "Mi Versión",
-        "max_chapters_per_season": 10,
-    })
+    r = tc.post(
+        "/series/define",
+        json={
+            "definition": VALID_PROPOSAL,
+            "name": "Mi Versión",
+            "max_chapters_per_season": 10,
+        },
+    )
     assert r.status_code == 201
     assert r.json()["series"]["name"] == "Mi Versión"
     assert r.json()["series"]["max_chapters_per_season"] == 10

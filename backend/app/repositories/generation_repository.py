@@ -65,18 +65,17 @@ class GenerationRepository(BaseGenerationRepository):
         return await self.db.get(Generation, generation_id)
 
     async def list_by_shot(self, shot_id: int) -> list[Generation]:
-        return (await self.db.scalars(
-            select(Generation)
-            .where(Generation.shot_id == shot_id)
-            .order_by(Generation.attempt_number)
-        )).all()
-        
+        return (
+            await self.db.scalars(
+                select(Generation)
+                .where(Generation.shot_id == shot_id)
+                .order_by(Generation.attempt_number)
+            )
+        ).all()
 
     async def next_attempt_number(self, shot_id: int) -> int:
         current = await self.db.scalar(
-            select(func.max(Generation.attempt_number)).where(
-                Generation.shot_id == shot_id
-            )
+            select(func.max(Generation.attempt_number)).where(Generation.shot_id == shot_id)
         )
         return (current or 0) + 1
 

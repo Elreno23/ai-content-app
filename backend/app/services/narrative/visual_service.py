@@ -15,7 +15,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NarrativeStateError, NotFoundError
 from app.core.logging import (
-    log_event, log_op, state_change, tx_commit, tx_rollback,
+    log_event,
+    log_op,
+    state_change,
+    tx_commit,
+    tx_rollback,
 )
 from app.models.chapter import Chapter
 from app.models.generation import Generation
@@ -23,7 +27,6 @@ from app.models.scene import Scene
 from app.models.shot import Shot
 from app.repositories.beat_repository import BeatRepository
 from app.repositories.generation_repository import GenerationRepository
-from app.repositories.scene_repository import SceneRepository
 from app.repositories.shot_repository import ShotRepository
 from app.services.ai.base_ai import BaseAIProvider
 from app.services.ai.prompt_utils import truncate_by_commas
@@ -60,9 +63,7 @@ class VisualService:
         chapter = await self.db.get(Chapter, scene.chapter_id)
         return beat, scene, chapter
 
-    async def create_shot(
-        self, beat_id: int, description: str | None = None
-    ) -> Shot:
+    async def create_shot(self, beat_id: int, description: str | None = None) -> Shot:
         """Crea un shot para un beat (numeración por beat).
 
         El capítulo debe estar `narrative_approved` (puerta de H3.4).
@@ -87,14 +88,12 @@ class VisualService:
                 )
                 from_state = chapter.visual_status
                 chapter.visual_status = "visualizing"
-                state_change("chapter", chapter.id, from_state,
-                             chapter.visual_status)
+                state_change("chapter", chapter.id, from_state, chapter.visual_status)
                 await self.db.commit()
                 tx_commit("chapter", chapter.id, "shot.create")
             except Exception as e:
                 await self.db.rollback()
-                tx_rollback("chapter", chapter.id, "shot.create",
-                            error=type(e).__name__)
+                tx_rollback("chapter", chapter.id, "shot.create", error=type(e).__name__)
                 raise
             op.add(shot_id=shot.id, visual_status=chapter.visual_status)
             return shot
@@ -105,10 +104,7 @@ class VisualService:
         ubicación de la escena."""
         beat = await self.beat_repo.get(shot.beat_id)
         scene = await self.db.get(Scene, beat.scene_id)
-        appearances = [
-            c.appearance_prompt for c in beat.characters
-            if c.appearance_prompt
-        ]
+        appearances = [c.appearance_prompt for c in beat.characters if c.appearance_prompt]
         location_visual = None
         if scene.location is not None and scene.location.visual_prompt:
             location_visual = scene.location.visual_prompt
@@ -120,9 +116,7 @@ class VisualService:
 
     def _deterministic_prompt(self, shot: Shot, visual_context: dict) -> str:
         parts = [shot.description]
-        parts += [
-            f"{c} appearance" for c in visual_context.get("character_appearances", [])
-        ]
+        parts += [f"{c} appearance" for c in visual_context.get("character_appearances", [])]
         if visual_context.get("location_visual"):
             parts.append(visual_context["location_visual"])
         parts.append(FALLBACK_STYLE_SUFFIX)
@@ -137,8 +131,9 @@ class VisualService:
                 shot.description, visual_context, token_limit
             )
         except Exception as e:
-            log_event("image_prompt.fallback", level=logging.WARNING,
-                      shot_id=shot.id, reason=str(e)[:200])
+            log_event(
+                "image_prompt.fallback", level=logging.WARNING, shot_id=shot.id, reason=str(e)[:200]
+            )
             prompt = self._deterministic_prompt(shot, visual_context)
         return truncate_by_commas(prompt, token_limit)
 
@@ -179,8 +174,11 @@ class VisualService:
                 prompt_id=submission.prompt_id,
             )
             await self.db.commit()
-            tx_commit("generation", generation.id, "shot.dispatch",
-                      attempt=attempt)
-            op.add(attempt=attempt, prompt_id=submission.prompt_id,
-                   status=generation.status, use_llm_prompt=use_llm_prompt)
+            tx_commit("generation", generation.id, "shot.dispatch", attempt=attempt)
+            op.add(
+                attempt=attempt,
+                prompt_id=submission.prompt_id,
+                status=generation.status,
+                use_llm_prompt=use_llm_prompt,
+            )
             return DispatchResult(shot=shot, generation=generation)

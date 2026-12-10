@@ -89,12 +89,9 @@ class SeriesService:
                 tx_commit("series", series.id, "series.approve_proposal")
             except Exception as e:
                 await self.db.rollback()
-                tx_rollback(
-                    "series", 0, "series.approve_proposal", error=type(e).__name__
-                )
+                tx_rollback("series", 0, "series.approve_proposal", error=type(e).__name__)
                 raise
-            op.add(series_id=series.id,
-                   characters=len(characters), locations=len(locations))
+            op.add(series_id=series.id, characters=len(characters), locations=len(locations))
             return series, characters, locations
 
     async def _materialize_catalog(

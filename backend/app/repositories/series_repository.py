@@ -55,7 +55,6 @@ class SeriesRepository(BaseSeriesRepository):
 
     async def list_all(self) -> list[Series]:
         return (await self.db.scalars(select(Series).order_by(Series.id))).all()
-        
 
     async def delete(self, series_id: int) -> bool:
         series = await self.get(series_id)

@@ -3,7 +3,6 @@ from abc import ABC, abstractmethod
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.character import Character
 from app.models.character_relationship import CharacterRelationship
 
 
@@ -52,9 +51,8 @@ class RelationshipRepository(BaseRelationshipRepository):
         return rel
 
     async def list_by_series(self, series_id: int) -> list[CharacterRelationship]:
-        return (await self.db.scalars(
-            select(CharacterRelationship).where(
-                CharacterRelationship.series_id == series_id
+        return (
+            await self.db.scalars(
+                select(CharacterRelationship).where(CharacterRelationship.series_id == series_id)
             )
-        )).all()
-        
+        ).all()

@@ -11,7 +11,12 @@ if TYPE_CHECKING:
     from app.models.shot import Shot
 
 GENERATION_STATUSES = (
-    "queued", "rendering", "done", "failed", "rejected", "approved",
+    "queued",
+    "rendering",
+    "done",
+    "failed",
+    "rejected",
+    "approved",
 )
 
 
@@ -34,9 +39,7 @@ class Generation(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    shot_id: Mapped[int] = mapped_column(
-        ForeignKey("shots.id", ondelete="CASCADE"), nullable=False
-    )
+    shot_id: Mapped[int] = mapped_column(ForeignKey("shots.id", ondelete="CASCADE"), nullable=False)
     attempt_number: Mapped[int] = mapped_column(nullable=False)
     status: Mapped[str] = mapped_column(
         String(50), nullable=False, default="queued", server_default="queued", index=True
@@ -51,8 +54,6 @@ class Generation(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
-    finished_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     shot: Mapped["Shot"] = relationship(back_populates="generations", lazy="selectin")

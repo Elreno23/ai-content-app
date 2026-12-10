@@ -6,7 +6,6 @@ las migraciones pasaba desapercibido hasta chocar contra la BD real. Este test
 aplica `alembic upgrade head` sobre una BD efímera y compara contra la metadata.
 """
 
-import asyncio
 import os
 import subprocess
 import sys
@@ -31,8 +30,11 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 def _psycopg2_connect(dbname: str):
     u = urllib.parse.urlparse(DEV_URL.replace("+asyncpg", "+psycopg2"))
     return psycopg2.connect(
-        dbname=dbname, user=u.username, password=u.password,
-        host=u.hostname, port=u.port,
+        dbname=dbname,
+        user=u.username,
+        password=u.password,
+        host=u.hostname,
+        port=u.port,
     )
 
 
@@ -76,7 +78,10 @@ def migrated_schema():
     env = {**os.environ, "DATABASE_URL": TEST_URL}
     result = subprocess.run(
         [sys.executable, "-m", "alembic", "upgrade", "head"],
-        capture_output=True, text=True, cwd=str(BACKEND_DIR), env=env,
+        capture_output=True,
+        text=True,
+        cwd=str(BACKEND_DIR),
+        env=env,
     )
     assert result.returncode == 0, result.stderr[-2000:]
     columns = _db_columns()

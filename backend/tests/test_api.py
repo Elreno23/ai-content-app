@@ -89,9 +89,9 @@ def test_season_and_chapter_crud_auto_number(client):
     assert r.status_code == 405
     assert tc.get(f"/seasons/{seid}/chapters").json() == []
 
-    r = tc.post(f"/series/9999/seasons", json={})
+    r = tc.post("/series/9999/seasons", json={})
     assert r.status_code == 404
-    r = tc.post(f"/seasons/9999/chapters", json={})
+    r = tc.post("/seasons/9999/chapters", json={})
     assert r.status_code == 405
 
 
@@ -151,7 +151,7 @@ def test_catalog_characters_locations(client):
     assert r.status_code == 201
     r = tc.get(f"/series/{sid}/characters")
     assert [c["name"] for c in r.json()] == ["Ana"]
-    r = tc.get(f"/series/9999/characters")
+    r = tc.get("/series/9999/characters")
     assert r.status_code == 404
 
 
@@ -193,11 +193,17 @@ def test_is_unique_violation_helper():
             self.constraint_name = constraint_name
 
     ok = IntegrityError("stmt", {}, FakeOrig("uq_characters_series_name"))
-    no_name = IntegrityError("stmt", {}, Exception("duplicate key value violates unique constraint uq_characters_series_name"))
+    no_name = IntegrityError(
+        "stmt",
+        {},
+        Exception("duplicate key value violates unique constraint uq_characters_series_name"),
+    )
     unrelated = IntegrityError("stmt", {}, Exception("some other failure"))
     fk = IntegrityError("stmt", {}, FakeOrig("seasons_series_id_fkey"))
     loc_ok = IntegrityError("stmt", {}, FakeOrig("uq_locations_series_name"))
-    loc_no_name = IntegrityError("stmt", {}, Exception("duplicate key violates uq_locations_series_name"))
+    loc_no_name = IntegrityError(
+        "stmt", {}, Exception("duplicate key violates uq_locations_series_name")
+    )
 
     assert _is_unique_violation(ok, CHARACTER_NAME_UNIQUE_CONSTRAINT) is True
     assert _is_unique_violation(no_name, CHARACTER_NAME_UNIQUE_CONSTRAINT) is True
@@ -224,7 +230,7 @@ def test_location_duplicate_name_409(client):
     # el rollback deja la sesión utilizable
     r = tc.post(f"/series/{sid}/locations", json={"name": "Puerto"})
     assert r.status_code == 201
-    names = [l["name"] for l in tc.get(f"/series/{sid}/locations").json()]
+    names = [loc["name"] for loc in tc.get(f"/series/{sid}/locations").json()]
     assert names == ["Base", "Puerto"]
 
 
@@ -298,7 +304,7 @@ def test_shot_dispatch_poll_approve_flow(client):
     cid = _develop_next(tc, seid)
 
     # shot sobre capítulo no aprobado -> 422
-    r = tc.post(f"/beats/9999/shots", json={})
+    r = tc.post("/beats/9999/shots", json={})
     assert r.status_code == 404
 
     tc.post(f"/chapters/{cid}/develop")

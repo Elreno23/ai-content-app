@@ -29,6 +29,7 @@ class BaseLocationRepository(ABC):
     async def list_by_series(self, series_id: int) -> list[Location]:
         raise NotImplementedError
 
+
 class LocationRepository(BaseLocationRepository):
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
@@ -62,10 +63,8 @@ class LocationRepository(BaseLocationRepository):
         )
 
     async def list_by_series(self, series_id: int) -> list[Location]:
-        return (await self.db.scalars(
-            select(Location)
-            .where(Location.series_id == series_id)
-            .order_by(Location.name)
-        )).all()
-        
-
+        return (
+            await self.db.scalars(
+                select(Location).where(Location.series_id == series_id).order_by(Location.name)
+            )
+        ).all()

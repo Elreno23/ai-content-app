@@ -60,12 +60,14 @@ def run(coro):
 @pytest.fixture
 def fresh(test_db_url):
     """Engine efímero por test: esquema limpio, NullPool, un event loop por test."""
+
     async def _setup():
         engine = create_async_engine(test_db_url, poolclass=NullPool, echo=False)
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.drop_all)
             await conn.run_sync(Base.metadata.create_all)
         return engine
+
     engine = run(_setup())
     yield engine
     run(engine.dispose())
@@ -79,7 +81,9 @@ def test_create_and_get_series(fresh):
     async def body():
         async with make_session_maker(fresh)() as session:
             repo = SeriesRepository(session)
-            created = await repo.create("Mi Serie", bible={"tone": "drama"}, max_chapters_per_season=20)
+            created = await repo.create(
+                "Mi Serie", bible={"tone": "drama"}, max_chapters_per_season=20
+            )
             await session.commit()
             fetched = await repo.get(created.id)
             assert fetched is not None
@@ -87,6 +91,7 @@ def test_create_and_get_series(fresh):
             assert fetched.bible == {"tone": "drama"}
             assert fetched.max_chapters_per_season == 20
             assert fetched.created_at is not None
+
     run(body())
 
 
@@ -98,8 +103,8 @@ def test_list_all_series(fresh):
             await repo.create("B")
             await session.commit()
             assert [s.name for s in await repo.list_all()] == ["A", "B"]
-    run(body())
 
+    run(body())
 
 
 def test_delete_series(fresh):
@@ -112,6 +117,7 @@ def test_delete_series(fresh):
             await session.commit()
             assert await repo.get(created.id) is None
             assert await repo.delete(created.id) is False
+
     run(body())
 
 
@@ -128,6 +134,7 @@ def test_create_and_get_season(fresh):
             assert fetched.series_id == series.id
             assert fetched.number == 1
             assert fetched.title == "T1"
+
     run(body())
 
 
@@ -145,6 +152,7 @@ def test_list_by_series_ordered(fresh):
             numbers = [se.number for se in await seasons.list_by_series(s1.id)]
             assert numbers == [1, 2]
             assert len(await seasons.list_by_series(s2.id)) == 1
+
     run(body())
 
 
@@ -159,6 +167,7 @@ def test_season_next_number(fresh):
             await seasons.create(series.id, 1)
             await session.commit()
             assert await seasons.next_number(series.id) == 2
+
     run(body())
 
 
@@ -172,6 +181,7 @@ def test_duplicate_season_number_raises_integrity_error(fresh):
             with pytest.raises(IntegrityError):
                 await seasons.create(series.id, 1)
             await session.rollback()
+
     run(body())
 
 
@@ -191,6 +201,7 @@ def test_create_and_get_chapter(fresh):
             assert fetched.narrative_status == "planned"
             assert fetched.visual_status == "not_started"
             assert fetched.title == "Piloto"
+
     run(body())
 
 
@@ -213,6 +224,7 @@ def test_list_by_season_and_status(fresh):
             draft = await chapters.list_by_narrative_status("drafting")
             assert [c.id for c in draft] == [c2.id]
             assert await chapters.list_by_narrative_status("visualizing") == []
+
     run(body())
 
 
@@ -229,6 +241,7 @@ def test_chapter_next_number(fresh):
             await chapters.create(season.id, 1)
             await session.commit()
             assert await chapters.next_number(season.id) == 2
+
     run(body())
 
 
@@ -244,6 +257,7 @@ def test_duplicate_chapter_number_raises_integrity_error(fresh):
             with pytest.raises(IntegrityError):
                 await chapters.create(season.id, 1)
             await session.rollback()
+
     run(body())
 
 
@@ -254,6 +268,7 @@ def test_max_chapters_zero_raises_integrity_error(fresh):
             with pytest.raises(IntegrityError):
                 await repo.create("S", max_chapters_per_season=0)
             await session.rollback()
+
     run(body())
 
 
@@ -278,6 +293,7 @@ def test_cascade_delete_series(fresh):
             assert await seasons.get(season_id) is None
             assert await seasons.list_by_series(series_id) == []
             assert len(await chapters.list_by_season(season_id)) == 0
+
     run(body())
 
 
@@ -296,6 +312,7 @@ def test_orm_navigation_series_season(fresh):
             loaded_season = await session.get(Season, season_id)
             assert loaded_season.series.id == series_id
             assert loaded_season.series_id == series_id
+
     run(body())
 
 
@@ -316,4 +333,5 @@ def test_orm_navigation_season_chapter(fresh):
             loaded_chapter = await session.get(Chapter, chapter_id)
             assert loaded_chapter.season.id == season_id
             assert loaded_chapter.season_id == season_id
+
     run(body())

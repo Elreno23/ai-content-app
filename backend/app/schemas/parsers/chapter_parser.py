@@ -22,9 +22,7 @@ class StrictModel(BaseModel):
 class BeatStructure(StrictModel):
     number: int = Field(ge=1)
     content: str = Field(min_length=20, max_length=2000)
-    characters: list[str] = Field(
-        default_factory=list, max_length=MAX_BEAT_CHARACTERS
-    )
+    characters: list[str] = Field(default_factory=list, max_length=MAX_BEAT_CHARACTERS)
 
 
 class EventProposal(StrictModel):
@@ -64,9 +62,7 @@ class SceneStructure(StrictModel):
 class ChapterStructure(StrictModel):
     title: str | None = Field(default=None, max_length=200)
     summary: str = Field(min_length=20, max_length=2000)
-    scenes: list[SceneStructure] = Field(
-        min_length=MIN_SCENES, max_length=MAX_SCENES
-    )
+    scenes: list[SceneStructure] = Field(min_length=MIN_SCENES, max_length=MAX_SCENES)
     events: list[EventProposal] = Field(default_factory=list, max_length=MAX_EVENTS)
 
     @model_validator(mode="after")

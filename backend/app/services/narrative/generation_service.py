@@ -36,28 +36,26 @@ class GenerationService:
 
     async def poll_generation(self, generation_id: int) -> Generation:
         with log_op(
-            "generation.poll", level=logging.DEBUG,
-            generation_id=generation_id, shot_id=None,
+            "generation.poll",
+            level=logging.DEBUG,
+            generation_id=generation_id,
+            shot_id=None,
         ) as op:
             generation = await self.generation_repo.get(generation_id)
             if generation is None:
-                raise NotFoundError(
-                    f"La generación {generation_id} no existe."
-                )
+                raise NotFoundError(f"La generación {generation_id} no existe.")
             if generation.status not in ("queued", "rendering"):
                 op.add(status=generation.status, outcome="no-op")
                 return generation
             from_state = generation.status
             generation.status = "rendering"
-            state_change("generation", generation.id, from_state,
-                         generation.status)
+            state_change("generation", generation.id, from_state, generation.status)
             await self.db.commit()
             tx_commit("generation", generation.id, "generation.poll")
 
             history = await self.bridge.get_history(generation.prompt_id)
             if history is None:
-                log_event("generation.pending", level=logging.DEBUG,
-                          generation_id=generation.id)
+                log_event("generation.pending", level=logging.DEBUG, generation_id=generation.id)
                 op.add(outcome="pending")
                 return generation
             status = history.get("status", {})
@@ -67,8 +65,7 @@ class GenerationService:
                     generation.status = "failed"
                     generation.error_detail = str(status)[:500]
                     generation.finished_at = datetime.now(timezone.utc)
-                    state_change("generation", generation.id, from_state,
-                                 generation.status)
+                    state_change("generation", generation.id, from_state, generation.status)
                     await self.db.commit()
                     tx_commit("generation", generation.id, "generation.poll")
                 else:
@@ -83,8 +80,7 @@ class GenerationService:
                 generation.status = "failed"
                 generation.error_detail = "El render terminó sin outputs de imagen."
                 generation.finished_at = datetime.now(timezone.utc)
-                state_change("generation", generation.id, from_state,
-                             generation.status)
+                state_change("generation", generation.id, from_state, generation.status)
                 await self.db.commit()
                 tx_commit("generation", generation.id, "generation.poll")
                 op.add(status="failed", outcome="sin outputs")
@@ -113,23 +109,19 @@ class GenerationService:
             from_state = generation.status
             generation.status = "done"
             generation.finished_at = datetime.now(timezone.utc)
-            state_change("generation", generation.id, from_state,
-                         generation.status, images=len(saved))
+            state_change(
+                "generation", generation.id, from_state, generation.status, images=len(saved)
+            )
             await self.db.commit()
-            tx_commit("generation", generation.id, "generation.poll",
-                      images=len(saved))
+            tx_commit("generation", generation.id, "generation.poll", images=len(saved))
             op.add(status="done", images=len(saved))
             return generation
 
     async def approve_generation(self, generation_id: int) -> Generation:
-        with log_op(
-            "generation.approve", generation_id=generation_id
-        ) as op:
+        with log_op("generation.approve", generation_id=generation_id) as op:
             generation = await self.generation_repo.get(generation_id)
             if generation is None:
-                raise NotFoundError(
-                    f"La generación {generation_id} no existe."
-                )
+                raise NotFoundError(f"La generación {generation_id} no existe.")
             if generation.status != "done":
                 raise NarrativeStateError(
                     f"Solo se puede aprobar una generación en estado 'done' "
@@ -137,8 +129,7 @@ class GenerationService:
                 )
             from_state = generation.status
             generation.status = "approved"
-            state_change("generation", generation.id, from_state,
-                         generation.status)
+            state_change("generation", generation.id, from_state, generation.status)
             await self.db.commit()
             tx_commit("generation", generation.id, "generation.approve")
             await self._refresh_chapter_visual_status(generation.shot_id)
@@ -146,14 +137,10 @@ class GenerationService:
             return generation
 
     async def reject_generation(self, generation_id: int) -> Generation:
-        with log_op(
-            "generation.reject", generation_id=generation_id
-        ) as op:
+        with log_op("generation.reject", generation_id=generation_id) as op:
             generation = await self.generation_repo.get(generation_id)
             if generation is None:
-                raise NotFoundError(
-                    f"La generación {generation_id} no existe."
-                )
+                raise NotFoundError(f"La generación {generation_id} no existe.")
             if generation.status != "done":
                 raise NarrativeStateError(
                     f"Solo se puede rechazar una generación en estado 'done' "
@@ -161,8 +148,7 @@ class GenerationService:
                 )
             from_state = generation.status
             generation.status = "rejected"
-            state_change("generation", generation.id, from_state,
-                         generation.status)
+            state_change("generation", generation.id, from_state, generation.status)
             await self.db.commit()
             tx_commit("generation", generation.id, "generation.reject")
             op.add(status=generation.status)
@@ -193,6 +179,5 @@ class GenerationService:
         if all_approved and chapter_shots and chapter.visual_status != "visual_complete":
             from_state = chapter.visual_status
             chapter.visual_status = "visual_complete"
-            state_change("chapter", chapter.id, from_state,
-                         chapter.visual_status)
+            state_change("chapter", chapter.id, from_state, chapter.visual_status)
             await self.db.commit()
