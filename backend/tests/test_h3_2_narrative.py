@@ -1,7 +1,11 @@
 import pytest
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.core.exceptions import LLMResponseError, NarrativeStateError
+from app.models.chapter import Chapter
+from app.models.scene import Scene
+from app.models.season import Season
 from app.repositories.beat_repository import BeatRepository
 from app.repositories.chapter_repository import ChapterRepository
 from app.repositories.scene_repository import SceneRepository
@@ -300,15 +304,16 @@ def test_context_builder_assembles_structure_context(fresh):
                 "resolution": "Resolución del arco del test de la temporada.",
             }
             await ChapterRepository(session).create(season.id, 1)
-            ch2 = await ChapterRepository(session).create(season.id, 2)
+            await ChapterRepository(session).create(season.id, 2)
             await session.commit()
-            context = await ContextBuilder(session).build_chapter_context(ch2.id)
+            context = await ContextBuilder(session).build_next_chapter_context(season)
             assert context["series_name"] == "Mi Serie"
             assert context["bible"] == {"tone": "drama"}
             assert context["previous_chapters"] == [
-                {"number": 1, "title": None, "summary": None, "narrative_status": "planned"}
+                {"number": 1, "title": None, "summary": None, "narrative_status": "planned"},
+                {"number": 2, "title": None, "summary": None, "narrative_status": "planned"},
             ]
-            assert context["chapter_number"] == 2
+            assert context["chapter_number"] == 3
 
     run(body())
 
@@ -320,9 +325,11 @@ def test_develop_chapter_persists_and_transitions(fresh):
     async def body():
         async with make_session_maker(fresh)() as session:
             chapter_id = await _seed_series_season_chapter(session)
+            season = await session.get(Season, (await session.get(Chapter, chapter_id)).season_id)
             provider = FakeProvider(structure=structure_from_payload())
             service = ChapterService(session, provider)
-            result = await service.develop_chapter(chapter_id)
+            result = await service.develop_next_chapter(season.id)
+            chapter_id = result.chapter.id
             assert result.chapter.narrative_status == "narrative_complete"
             scenes = await SceneRepository(session).list_by_chapter(chapter_id)
             assert [s.number for s in scenes] == [1, 2, 3, 4]
@@ -336,34 +343,25 @@ def test_develop_chapter_persists_and_transitions(fresh):
     run(body())
 
 
-def test_develop_chapter_requires_planned_state(fresh):
-    async def body():
-        async with make_session_maker(fresh)() as session:
-            chapter_id = await _seed_series_season_chapter(session)
-            repo = ChapterRepository(session)
-            await repo.update_narrative_status(chapter_id, "narrative_complete")
-            await session.commit()
-            service = ChapterService(session, FakeProvider(structure=structure_from_payload()))
-            with pytest.raises(NarrativeStateError):
-                await service.develop_chapter(chapter_id)
-
-    run(body())
-
-
-def test_develop_chapter_atomic_on_llm_failure(fresh):
+def test_develop_next_atomic_on_llm_failure(fresh):
     async def body():
         chapter_id = None
         async with make_session_maker(fresh)() as session:
             chapter_id = await _seed_series_season_chapter(session)
+        season_id = None
+        async with make_session_maker(fresh)() as session:
+            season_id = (await session.get(Chapter, chapter_id)).season_id
         provider = FakeProvider(error=LLMResponseError("salida invalida"))
         async with make_session_maker(fresh)() as session:
             service = ChapterService(session, provider)
             with pytest.raises(LLMResponseError):
-                await service.develop_chapter(chapter_id)
+                await service.develop_next_chapter(season_id)
         async with make_session_maker(fresh)() as session:
-            chapter = await ChapterRepository(session).get(chapter_id)
-            assert chapter.narrative_status == "planned"
-            assert await SceneRepository(session).list_by_chapter(chapter_id) == []
+            # DEC-055: nada persistido — ni capítulo nuevo ni escenas
+            chapters = (await session.scalars(select(Chapter))).all()
+            assert len(chapters) == 1  # solo el residuo del seed, sin desarrollar
+            scenes = (await session.scalars(select(Scene))).all()
+            assert scenes == []
 
     run(body())
 
@@ -372,8 +370,10 @@ def test_approve_narrative_full_chapter(fresh):
     async def body():
         async with make_session_maker(fresh)() as session:
             chapter_id = await _seed_series_season_chapter(session)
+            season_id = (await session.get(Chapter, chapter_id)).season_id
             service = ChapterService(session, FakeProvider(structure=structure_from_payload()))
-            await service.develop_chapter(chapter_id)
+            result = await service.develop_next_chapter(season_id)
+            chapter_id = result.chapter.id
             result = await service.approve_narrative(chapter_id)
             assert result.chapter.narrative_status == "narrative_approved"
 

@@ -162,6 +162,11 @@ con la migración 0010 (DROP TABLE series_definitions).
 | PL-C1 (versionado de planificaciones, fase independiente) | **Integrado en PL-B1** (gestión de planes aprobados + adaptación del futuro; sin versionado de propuestas) |
 | Secuencia PL A→B→C→D→E→F | A→B→D→E→F |
 
+DEC-055: flujo ÚNICO — `ChapterService.develop_next_chapter(season_id)`
+(elimina `develop_chapter(chapter_id)` y `POST /chapters/{id}/develop`;
+`build_next_chapter_context(season)` sustituye a `build_chapter_context`;
+`ConflictError` → 409 por carrera de numeración).
+
 DEC-054: fuera `POST /seasons/{sid}/chapters` (capítulos nacen por
 develop-next), `GET /scenes/{id}/full` (duplicado de structure), delete de
 catálogo (409) y `Character/LocationRepository.delete`; DELETE de

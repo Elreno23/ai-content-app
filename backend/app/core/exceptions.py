@@ -37,6 +37,10 @@ class LLMResponseError(LLMProviderError):
             self.raw_detail = None
 
 
+class ConflictError(AppError):
+    """Conflicto de concurrencia o unicidad (se mapea a HTTP 409)."""
+
+
 class NarrativeStateError(AppError):
     """El estado narrativo almacenado no permite ejecutar la operación."""
 

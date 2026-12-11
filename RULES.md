@@ -61,12 +61,12 @@ históricas deben conservarse [EXISTE]. La HISTORIA sigue evolucionando por
 el flujo (eventos, personajes, relaciones, ubicaciones, capítulos nuevos) —
 lo congelado son las reglas narrativas que dan coherencia, no su desarrollo.
 
-R1.7 — **Protección de borrados destructivos (DEC-054)** [EXISTE]: los
+R1.7 — **Protección de borrados destructivos (DEC-054/055)** [EXISTE]: los
 DELETE de capítulos/temporadas/series responden 409 si existe contenido
 desarrollado o aprobado (escenas, beats, generaciones, snapshots) que la
-cascada destruiría; solo lo `planned` (residuos de desarrollo fallido) es
-eliminable. `POST /chapters/{id}/develop` se conserva como vía de reintento
-de los capítulos `planned` que deja un fallo de LLM.
+cascada destruiría. Con el flujo atómico (DEC-055) no persisten capítulos
+`planned` residuales: un fallo del LLM no deja filas ni consume número, y el
+reintento es volver a llamar al endpoint único `/develop-next`.
 
 ## 2. Regla: ciclo de vida del capítulo con finalización separada
 

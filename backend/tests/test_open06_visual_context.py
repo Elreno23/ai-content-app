@@ -119,7 +119,9 @@ def test_scene_location_and_beat_characters_persisted(fresh):
             chapter_id = await _seed_world(session)
             provider = VisualContextProvider(structure=structure_with_visual_context())
             service = ChapterService(session, provider)
-            result = await service.develop_chapter(chapter_id)
+            season_id = (await session.get(Chapter, chapter_id)).season_id
+            result = await service.develop_next_chapter(season_id)
+            chapter_id = result.chapter.id
             assert result.chapter.narrative_status == "narrative_complete"
             # escenas 1,2,4 con ubicación resuelta; 3 con warning y sin ubicación
             scenes = (
@@ -157,7 +159,9 @@ def test_beat_characters_unique_per_beat(fresh):
         async with make_session_maker(fresh)() as session:
             chapter_id = await _seed_world(session)
             provider = VisualContextProvider(structure=structure_with_visual_context())
-            await ChapterService(session, provider).develop_chapter(chapter_id)
+            season_id = (await session.get(Chapter, chapter_id)).season_id
+            result = await ChapterService(session, provider).develop_next_chapter(season_id)
+            chapter_id = result.chapter.id
             scenes = (
                 await session.scalars(select(Scene).where(Scene.chapter_id == chapter_id))
             ).all()
@@ -190,7 +194,8 @@ def test_cascade_character_deletes_beat_links(fresh):
         async with make_session_maker(fresh)() as session:
             chapter_id = await _seed_world(session)
             provider = VisualContextProvider(structure=structure_with_visual_context())
-            await ChapterService(session, provider).develop_chapter(chapter_id)
+            season_id = (await session.get(Chapter, chapter_id)).season_id
+            await ChapterService(session, provider).develop_next_chapter(season_id)
             juan = (
                 await session.scalars(select(Character).where(Character.name == "Juan"))
             ).first()
@@ -209,7 +214,9 @@ def test_dispatch_builds_visual_context_internally(fresh):
             chapter_id = await _seed_world(session)
             provider = VisualContextProvider(structure=structure_with_visual_context())
             service = ChapterService(session, provider)
-            await service.develop_chapter(chapter_id)
+            season_id = (await session.get(Chapter, chapter_id)).season_id
+            result = await service.develop_next_chapter(season_id)
+            chapter_id = result.chapter.id
             await service.approve_narrative(chapter_id)
             scenes = (
                 await session.scalars(
@@ -250,7 +257,9 @@ def test_dispatch_fallback_uses_db_context(fresh):
             chapter_id = await _seed_world(session)
             provider = VisualContextProvider(structure=structure_with_visual_context())
             service = ChapterService(session, provider)
-            await service.develop_chapter(chapter_id)
+            season_id = (await session.get(Chapter, chapter_id)).season_id
+            result = await service.develop_next_chapter(season_id)
+            chapter_id = result.chapter.id
             await service.approve_narrative(chapter_id)
             scenes = (
                 await session.scalars(

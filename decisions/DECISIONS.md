@@ -1384,3 +1384,40 @@ contenido histórico de borrados en cascada silenciosos.
 (405, DEC-051); la puerta de reintento queda documentada y testeada (fallo
 de LLM → capítulo planned → retry con 200); R1.5/1bis en RULES extendida al
 catálogo; los tests de flujo pasan a obtener capítulos vía develop-next.
+
+
+---
+
+## DEC-055 Flujo atómico de desarrollo de capítulos: fuera el reintento por chapter_id [APROBADA — decisión del usuario, implementada; sustituye la vía de reintento de DEC-054]
+
+**Decisión.** La creación y el desarrollo de un capítulo se unifican en UN
+flujo atómico basado en `season_id` (`ChapterService.develop_next_chapter`,
+nombre conservado). Orden: temporada leída UNA vez (existencia + puerta de
+arco) → contexto del próximo capítulo (`build_next_chapter_context(season)`:
+número calculado como max+1, capítulos previos por resúmenes, arco, biblia,
+catálogo, rolling, snapshot) → prompt → LLM (validado por el provider con el
+parser) → UNA transacción: crear capítulo (nace `planned`, default del
+modelo), flush del id, `_persist_structure`, `validate_proposals`,
+transición a `narrative_complete`, commit. **`develop_chapter(chapter_id)` y
+su endpoint `POST /chapters/{id}/develop` se eliminan**: ya no existen
+capítulos `planned` persistentes que reintentar. `'planned'` sigue siendo
+estado válido del modelo (CHECK y defaults intactos): nace dentro de la
+transacción y avanza a su estado final en el mismo commit.
+
+**Eliminada la asimetría de numeración.** Antes, un fallo del LLM dejaba un
+capítulo `planned` vacío que consumía su número; ahora un fallo del LLM no
+deja filas ni consume número — el reintento es volver a llamar al endpoint
+`/develop-next`, que reutiliza el número naturalmente.
+
+**Concurrencia.** Dos peticiones simultáneas sobre la misma temporada
+pueden calcular el mismo número: la segunda choca con
+`uq_chapters_season_number` → nueva `ConflictError` → **409** con mensaje de
+reintento (antes: IntegrityError sin handler → 500).
+
+**Consecuencias.** API: 43 rutas; el guard de DELETE de capítulo simplifica
+su mensaje (la rama `planned` ya no ocurre en la práctica; la condición se
+conserva por futuro-prueba); R1.7 en RULES actualizada (fuera la vía de
+reintento; fallo no consume número); los tests de develop migran al flujo
+único (h3_2: 20, h3_3: 10, h3_4: 23, open06: 6 — los seeds repo-level se
+conservan como anclas FK); `build_chapter_context` eliminado (los 2 tests de
+contexto migran a la nueva firma).

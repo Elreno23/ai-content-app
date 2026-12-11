@@ -24,20 +24,22 @@ class ContextBuilder:
         self.location_repo = LocationRepository(db)
         self.world_state_repo = WorldStateRepository(db)
 
-    async def build_chapter_context(self, chapter_id: int) -> dict:
-        chapter = await self.db.get(Chapter, chapter_id)
-        if chapter is None:
-            raise ValueError(f"Capítulo {chapter_id} no encontrado")
-        season = await self.db.get(Season, chapter.season_id)
+    async def build_next_chapter_context(self, season: Season) -> dict:
+        """Contexto del PRÓXIMO capítulo de una temporada (DEC-055).
+
+        Recibe la Season YA LEÍDA por el servicio (puerta del arco ya
+        validada): calcula el número siguiente, y ensambla arco, biblia,
+        catálogo, resúmenes previos, resumen rodante y snapshot. El capítulo
+        todavía no existe: se crea dentro de la transacción del desarrollo.
+        """
         series = await self.db.get(Series, season.series_id)
         previous_rows = await self.db.scalars(
             select(Chapter)
-            .where(
-                Chapter.season_id == season.id,
-                Chapter.number < chapter.number,
-            )
+            .where(Chapter.season_id == season.id)
             .order_by(Chapter.number)
         )
+        previous_all = previous_rows.all()
+        next_number = (previous_all[-1].number + 1) if previous_all else 1
         previous = [
             {
                 "number": ch.number,
@@ -45,7 +47,7 @@ class ContextBuilder:
                 "summary": ch.summary,
                 "narrative_status": ch.narrative_status,
             }
-            for ch in previous_rows
+            for ch in previous_all
         ]
         characters = [
             {"name": c.name, "description": c.description}
@@ -68,7 +70,7 @@ class ContextBuilder:
             "bible": series.bible,
             "max_chapters_per_season": series.max_chapters_per_season,
             "season_number": season.number,
-            "chapter_number": chapter.number,
+            "chapter_number": next_number,
             "season_arc": season.arc,  # PL-B1: conductor del desarrollo dinámico
             "previous_chapters": previous,
             "characters": characters,

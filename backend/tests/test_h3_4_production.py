@@ -133,12 +133,13 @@ async def _seed_approved_chapter_with_shot(session) -> tuple[int, int]:
     """Mundo completo + capítulo aprobado + 1 shot (vía VisualService)."""
     from tests.test_h3_3_world_state import _seed_full_world
 
-    chapter_id, _ = await _seed_full_world(session)
+    chapter_id, season_id = await _seed_full_world(session)
     provider = FakeProvider(structure=structure_with_events())
     from app.services.narrative.chapter_service import ChapterService
 
     service = ChapterService(session, provider)
-    await service.develop_chapter(chapter_id)
+    result = await service.develop_next_chapter(season_id)
+    chapter_id = result.chapter.id
     await service.approve_narrative(chapter_id)
     scenes = (await session.scalars(select(Scene).where(Scene.chapter_id == chapter_id))).all()
     beats = (await session.scalars(select(Beat).where(Beat.scene_id == scenes[0].id))).all()
@@ -182,11 +183,12 @@ def test_create_shot_gate(fresh):
         async with make_session_maker(fresh)() as session:
             from tests.test_h3_3_world_state import _seed_full_world
 
-            chapter_id, _ = await _seed_full_world(session)
+            chapter_id, season_id = await _seed_full_world(session)
             from app.services.narrative.chapter_service import ChapterService
 
             service = ChapterService(session, FakeProvider(structure=structure_with_events()))
-            await service.develop_chapter(chapter_id)  # narrative_complete, NO aprobado
+            result = await service.develop_next_chapter(season_id)
+            chapter_id = result.chapter.id  # narrative_complete, NO aprobado
             scenes = (
                 await session.scalars(select(Scene).where(Scene.chapter_id == chapter_id))
             ).all()
@@ -262,11 +264,12 @@ def test_dispatch_requires_approved_chapter(fresh):
         async with make_session_maker(fresh)() as session:
             from tests.test_h3_3_world_state import _seed_full_world
 
-            chapter_id, _ = await _seed_full_world(session)
+            chapter_id, season_id = await _seed_full_world(session)
             from app.services.narrative.chapter_service import ChapterService
 
             service = ChapterService(session, FakeProvider(structure=structure_with_events()))
-            await service.develop_chapter(chapter_id)
+            result = await service.develop_next_chapter(season_id)
+            chapter_id = result.chapter.id
             scenes = (
                 await session.scalars(select(Scene).where(Scene.chapter_id == chapter_id))
             ).all()

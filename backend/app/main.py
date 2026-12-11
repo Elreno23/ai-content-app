@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 
 from app.core.logging import new_correlation_id, reset_context, setup_logging
 from app.core.exceptions import (
+    ConflictError,
     ComfyUIConnectionError,
     ComfyUIResponseError,
     ComfyUITimeoutError,
@@ -87,6 +88,11 @@ async def llm_timeout_error_handler(request: Request, exc: LLMTimeoutError):
 @app.exception_handler(LLMResponseError)
 async def llm_response_error_handler(request: Request, exc: LLMResponseError):
     return JSONResponse(status_code=502, content={"detail": str(exc)})
+
+
+@app.exception_handler(ConflictError)
+async def conflict_error_handler(request: Request, exc: ConflictError):
+    return JSONResponse(status_code=409, content={"detail": str(exc)})
 
 
 @app.exception_handler(NarrativeStateError)

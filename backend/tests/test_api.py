@@ -109,37 +109,30 @@ def test_develop_next_auto_number(client):
     assert [c["number"] for c in r.json()] == [1, 2]
 
 
-def test_chapter_delete_and_develop_retry(client):
-    """DEC-054: solo los 'planned' son eliminables. El fallo del LLM deja el
-    capítulo 'planned' persistido y POST /chapters/{id}/develop es su
-    vía de reintento (sin crear otro capítulo)."""
+def test_develop_failure_leaves_no_rows_and_delete_protection(client):
+    """DEC-055: un fallo del LLM no deja filas ni consume número; el
+    reintento es volver a llamar develop-next. DELETE protege lo aprobado."""
     tc, _, fake_provider = client
     sid = tc.post("/series", json={"name": "S"}).json()["id"]
     seid = tc.post(f"/series/{sid}/seasons", json={}).json()["id"]
     _approve_arc(tc, seid)
 
-    # develop-next con LLM roto: el capítulo queda 'planned' (commit previo)
+    # develop-next con LLM roto: NADA persistido
     app.dependency_overrides[deps.get_ollama_provider] = lambda: FailingChapterProvider()
     r = tc.post(f"/seasons/{seid}/chapters/develop-next")
     assert r.status_code == 502, r.text
-    chapters = tc.get(f"/seasons/{seid}/chapters").json()
-    cid = chapters[0]["id"]
-    assert chapters[0]["narrative_status"] == "planned"
+    assert tc.get(f"/seasons/{seid}/chapters").json() == []
 
-    # DELETE de un planned: 204
-    r = tc.delete(f"/chapters/{cid}")
-    assert r.status_code == 204 and r.content == b""
-    assert tc.get(f"/chapters/{cid}").status_code == 404
-
-    # reintento: restaurar el LLM sano y volver a pedir el capítulo
+    # el reintento es volver a llamar con el LLM sano: número 1, sin huecos
     app.dependency_overrides[deps.get_ollama_provider] = lambda: fake_provider
-    cid2 = _develop_next(tc, seid)
-    # (ya desarrollado por develop-next) -> aprobar para bloquear el DELETE
-    r = tc.post(f"/chapters/{cid2}/approve-narrative", json={"proposals": []})
+    cid = _develop_next(tc, seid)
+    assert tc.get(f"/chapters/{cid}").json()["number"] == 1
+
+    # DELETE del capítulo desarrollado -> 409 (integridad histórica)
+    r = tc.post(f"/chapters/{cid}/approve-narrative", json={"proposals": []})
     assert r.status_code == 200, r.text
-    r = tc.delete(f"/chapters/{cid2}")
+    r = tc.delete(f"/chapters/{cid}")
     assert r.status_code == 409
-    assert tc.delete(f"/chapters/{cid}").status_code == 404
 
 
 def test_catalog_characters_locations(client):
@@ -272,9 +265,8 @@ def test_develop_approve_full_flow(client):
     assert [s.number for s in structure.scenes] == [1, 2, 3, 4]
     assert [b.number for b in structure.scenes[0].beats] == [1, 2]
 
-    # develop de nuevo debe fallar (422, estado incorrecto)
-    r = tc.post(f"/chapters/{cid}/develop")
-    assert r.status_code == 422
+    # DEC-055: el endpoint de reintento desapareció (ruta única develop-next)
+    assert tc.post(f"/chapters/{cid}/develop").status_code == 404
 
     # la aprobación recibe las propuestas y materializa los eventos oficiales
     r = tc.post(f"/chapters/{cid}/approve-narrative", json={"proposals": proposals})

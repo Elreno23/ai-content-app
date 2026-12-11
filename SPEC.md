@@ -35,7 +35,7 @@ siendo manual (CRUD HTTP); la fase prioritaria del plan (§8.2) la automatiza.
 ```
 HTTP: main.py — health "/" + 9 exception handlers (404/422/500/502/503/504)
         + middleware de correlación (cid por petición, X-Correlation-ID,
-        DEC-041/043) + routers en app/routes/ (44 endpoints de negocio, DEC-043/054):
+        DEC-041/043) + routers en app/routes/ (43 endpoints de negocio, DEC-043/054/055):
   series (sin PATCH — inmutables, DEC-051); chapters sin creación manual
   (nacen por develop-next; develop = reintento, DEC-054); DELETEs con
   protección 409 de integridad histórica (DEC-054);
@@ -86,11 +86,13 @@ Detalles y garantías: `DATA_MODEL.md`.
 ## 4. Flujo funcional verificado [EXISTE]
 
 ```
-develop_chapter(chapter_id):
-  valida 'planned' + arco aprobado → ContextBuilder → Ollama (una llamada, ~8-13 min)
+develop_next_chapter(season_id):   [flujo ÚNICO atómico, DEC-055]
+  temporada leída 1 vez (puerta de arco) → contexto del próximo capítulo
+  (número = max+1, previos por resúmenes) → Ollama (una llamada, ~8-13 min)
   → ChapterStructure validada (4-6 escenas × 2-5 beats + events ≤12)
-  → flush escenas/beats → valida propuestas de eventos (refs)
-  → narrative_status='narrative_complete' → commit (rollback total)
+  → UNA transacción: crea capítulo (nace 'planned') → flush id
+  → escenas/beats → valida propuestas de eventos → narrative_complete
+  → commit (rollback total; fallo de LLM no deja filas ni consume número)
   → respuesta incluye las propuestas válidas (el frontend las retiene)
 approve_narrative(chapter_id, {proposals?}):   [humano]
   revalida propuestas → crea eventos oficiales → freeze snapshot
@@ -200,9 +202,10 @@ arco narrativo (`seasons.arc`: premise/climax/resolution, migración 0012).
 arco al frontend sin persistir; `POST /seasons/{sid}/plan/approve` lo
 revalida y lo persiste en una transacción. **Sin lista anticipada de
 capítulos** — los títulos y números los decide el LLM en el desarrollo
-dinámico (`ChapterService.develop_next_chapter` crea el capítulo siguiente y
-lo desarrolla; el contexto del develop incluye el arco). **Puerta del
-desarrollo**: sin arco aprobado, develop rechaza (OPEN-09). **Regeneración
+dinámico (`ChapterService.develop_next_chapter`: flujo ÚNICO atómico que
+crea el capítulo y lo desarrolla; el contexto incluye el arco). **Puerta del
+desarrollo**: sin arco aprobado, rechaza (OPEN-09). Sin reintento por
+chapter_id (DEC-055): un fallo del LLM no deja filas ni consume número. **Regeneración
 (R1.6)**: el contexto incluye el contenido ya desarrollado; el arco vigente
 solo se sustituye con aprobación humana; lo aprobado permanece intacto.
 OPEN-15 (trazabilidad) disuelta por diseño.

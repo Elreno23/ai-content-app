@@ -73,14 +73,15 @@ async def delete_chapter(chapter_id: int, db: AsyncSession = Depends(get_db)) ->
     # Protección de integridad histórica (DEC-054): solo los 'planned' son
     # eliminables (residuos de develop fallido); lo desarrollado/aprobado
     # tiene escenas, beats y generaciones que no deben desaparecer.
-    if chapter.narrative_status != "planned":
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                f"El capítulo {chapter_id} está '{chapter.narrative_status}' "
-                "y no puede eliminarse (integridad histórica)."
-            ),
-        )
+    # Con el flujo atómico (DEC-055) no persisten 'planned': todo capítulo
+    # existente tiene contenido desarrollado y es intocable.
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=(
+            f"El capítulo {chapter_id} está '{chapter.narrative_status}' "
+            "y no puede eliminarse (integridad histórica)."
+        ),
+    )
     if not await repo.delete(chapter_id):
         raise NotFoundError(f"El capítulo {chapter_id} no existe.")
     await db.commit()
@@ -101,22 +102,6 @@ async def develop_next_chapter(
     """Desarrollo dinámico (DEC-053): crea el siguiente capítulo (número
     automático, título lo decide el LLM) y lo desarrolla."""
     result = await service.develop_next_chapter(season_id)
-    return DevelopOutcome(
-        chapter=result.chapter,
-        result=DevelopResultOut(
-            proposals=[EventProposalOut.model_validate(p) for p in result.proposals]
-        ),
-    )
-
-
-# Reintento (DEC-054): develop_next confirma el capítulo 'planned' ANTES de
-# llamar al LLM; si falla, este endpoint lo desarrolla sin crear otro.
-@chapters_router.post("/{chapter_id}/develop", response_model=DevelopOutcome)
-async def develop_chapter(
-    chapter_id: int,
-    service: ChapterService = Depends(get_chapter_service),
-) -> DevelopOutcome:
-    result = await service.develop_chapter(chapter_id)
     return DevelopOutcome(
         chapter=result.chapter,
         result=DevelopResultOut(

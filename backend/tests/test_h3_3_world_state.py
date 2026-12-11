@@ -199,11 +199,12 @@ def test_validate_proposals_location_rejection(fresh):
 def test_approve_freezes_snapshot_and_rolling_summary(fresh):
     async def body():
         async with make_session_maker(fresh)() as session:
-            chapter_id, _ = await _seed_full_world(session)
+            chapter_id, season_id = await _seed_full_world(session)
             provider = FakeProvider(structure=structure_with_events())
             service = ChapterService(session, provider)
-            result = await service.develop_chapter(chapter_id)
-            # DEC-052: develop valida y devuelve propuestas; no persiste eventos
+            result = await service.develop_next_chapter(season_id)
+            chapter_id = result.chapter.id
+            # DEC-052: develop-next valida y devuelve propuestas; no persiste eventos
             assert len(result.proposals) == 2
             assert result.snapshot is None
             events = (
@@ -217,7 +218,7 @@ def test_approve_freezes_snapshot_and_rolling_summary(fresh):
             assert "Sala" in approved.snapshot["locations_used"]
             assert approved.events_created == 2
             assert approved.rolling_summary.startswith("Resumen simulado")
-            assert "CAPÍTULO 1 - RESUMEN" in provider.last_summary_prompt
+            assert "CAPÍTULO 2 - RESUMEN" in provider.last_summary_prompt
             assert "CHARACTER_ARRIVES" in provider.last_summary_prompt
 
     run(body())
@@ -246,8 +247,9 @@ def test_rolling_summary_chains_from_previous_season(fresh):
             await repo.upsert_rolling_summary(season1_id, "resumen final de la temporada 1")
             provider = FakeProvider(structure=structure_with_events())
             service = ChapterService(session, provider)
-            await service.develop_chapter(ch2.id)
-            await service.approve_narrative(ch2.id)
+            result = await service.develop_next_chapter(season2.id)
+            ch2_id = result.chapter.id
+            await service.approve_narrative(ch2_id)
             assert "resumen final de la temporada 1" in provider.last_summary_prompt
 
     run(body())
@@ -267,19 +269,21 @@ def test_rolling_summary_upsert_single_row(fresh):
     run(body())
 
 
-def test_develop_rolls_back_no_events_on_llm_failure(fresh):
+def test_develop_atomic_on_llm_failure(fresh):
+    """DEC-055: un fallo del LLM no deja filas ni consume número."""
     async def body():
-        chapter_id = None
+        chapter_id, season_id = None, None
         async with make_session_maker(fresh)() as session:
-            chapter_id, _ = await _seed_full_world(session)
+            chapter_id, season_id = await _seed_full_world(session)
         provider = FakeProvider(error=LLMResponseError("salida invalida"))
         async with make_session_maker(fresh)() as session:
             service = ChapterService(session, provider)
             with pytest.raises(LLMResponseError):
-                await service.develop_chapter(chapter_id)
+                await service.develop_next_chapter(season_id)
         async with make_session_maker(fresh)() as session:
-            chapter = await session.get(Chapter, chapter_id)
-            assert chapter.narrative_status == "planned"
+            # ni capítulo nuevo ni eventos: la transacción nunca abrió
+            chapters = (await session.scalars(select(Chapter))).all()
+            assert len(chapters) == 1  # solo el chapter_id del seed
             assert await EventRepository(session).list_by_chapter(chapter_id) == []
 
     run(body())
@@ -288,21 +292,20 @@ def test_develop_rolls_back_no_events_on_llm_failure(fresh):
 def test_context_builder_v2_includes_world_state(fresh):
     async def body():
         async with make_session_maker(fresh)() as session:
-            chapter_id, _ = await _seed_full_world(session)
+            chapter_id, season_id = await _seed_full_world(session)
             provider = FakeProvider(structure=structure_with_events())
             service = ChapterService(session, provider)
-            await service.develop_chapter(chapter_id)
+            result = await service.develop_next_chapter(season_id)
+            chapter_id = result.chapter.id
             await service.approve_narrative(chapter_id)
-            season_id = (await session.get(Chapter, chapter_id)).season_id
         async with make_session_maker(fresh)() as session:
-            ch2 = Chapter(season_id=season_id, number=2)
-            session.add(ch2)
-            await session.commit()
-            context = await ContextBuilder(session).build_chapter_context(ch2.id)
+            season = await session.get(Season, season_id)
+            context = await ContextBuilder(session).build_next_chapter_context(season)
             assert context["rolling_summary"] == (
                 "Resumen simulado de la historia acumulada hasta ahora."
             )
-            assert context["latest_snapshot"]["chapter_number"] == 1
+            assert context["latest_snapshot"]["chapter_number"] == 2
+            assert context["chapter_number"] == 3  # next_number cuenta todos los capítulos
             assert [c["name"] for c in context["characters"]] == ["Andres", "Juan"]
 
     run(body())

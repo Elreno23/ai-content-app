@@ -12,7 +12,9 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NarrativeStateError, NotFoundError
+from sqlalchemy.exc import IntegrityError
+
+from app.core.exceptions import ConflictError, NarrativeStateError, NotFoundError
 from app.core.logging import (
     log_op,
     state_change,
@@ -67,30 +69,37 @@ class ChapterService:
         self.context_builder = ContextBuilder(db)
         self.world_state = WorldStateService(db, llm_provider)
 
-    async def develop_chapter(self, chapter_id: int) -> ChapterDevelopmentResult:
-        with log_op("chapter.develop", chapter_id=chapter_id, level=logging.INFO) as op:
-            chapter = await self.chapter_repo.get(chapter_id)
-            if chapter is None:
-                raise NotFoundError(f"El capítulo {chapter_id} no existe.")
-            if chapter.narrative_status != "planned":
-                raise NarrativeStateError(
-                    f"El capítulo {chapter_id} no está en estado 'planned' "
-                    f"(estado actual: '{chapter.narrative_status}')."
-                )
-            # Puerta de planificación (PL-B1/R1.6): el arco aprobado es la
-            # condición para desarrollar; sin él no hay dirección narrativa.
-            season_for_door = await self.season_repo.get(chapter.season_id)
-            if season_for_door.arc is None:
+    async def develop_next_chapter(self, season_id: int) -> ChapterDevelopmentResult:
+        """Desarrollo dinámico del siguiente capítulo (DEC-055): flujo ÚNICO
+        y atómico.
+
+        Temporada leída una sola vez (puerta de arco incluida) → contexto del
+        próximo capítulo (número no consumido hasta que persiste) → LLM
+        (validado por el provider) → UNA transacción: crear capítulo (nace
+        'planned'), flush del id, estructura, validación de propuestas,
+        transición a final y commit. Un fallo del LLM no deja filas ni
+        consume número; el reintento es volver a llamar este método.
+        """
+        with log_op("chapter.develop_next", season_id=season_id, level=logging.INFO) as op:
+            season = await self.season_repo.get(season_id)
+            if season is None:
+                raise NotFoundError(f"La temporada {season_id} no existe.")
+            # Puerta de planificación (PL-B1/R1.6): sin arco aprobado no hay
+            # dirección narrativa para el desarrollo dinámico.
+            if season.arc is None:
                 raise NarrativeStateError(
                     "La temporada no tiene arco aprobado: planifícala "
                     "(POST /seasons/{id}/plan/approve) antes de desarrollar "
                     "capítulos."
                 )
-            context = await self.context_builder.build_chapter_context(chapter_id)
+            context = await self.context_builder.build_next_chapter_context(season)
             prompt = self._build_development_prompt(context)
             structure = await self.provider.generate_chapter_structure(prompt)
             try:
-                season = await self.season_repo.get(chapter.season_id)
+                chapter = await self.chapter_repo.create(
+                    season.id, context["chapter_number"]
+                )
+                await self.db.flush()  # id disponible para escenas/beats/eventos
                 await self._persist_structure(chapter, structure, season.series_id)
                 # DEC-052: el desarrollo NO persiste eventos; valida las
                 # propuestas y las devuelve para que el frontend las retenga
@@ -98,41 +107,30 @@ class ChapterService:
                 proposals = await self.world_state.validate_proposals(
                     chapter, season.series_id, structure.events
                 )
-                from_state = chapter.narrative_status
+                from_state = chapter.narrative_status  # 'planned' (default)
                 chapter.narrative_status = "narrative_complete"
-                state_change("chapter", chapter.id, from_state, chapter.narrative_status)
+                state_change("chapter", chapter.id, from_state,
+                             chapter.narrative_status)
                 await self.db.commit()
-                tx_commit("chapter", chapter.id, "chapter.develop")
+                tx_commit("chapter", chapter.id, "chapter.develop_next")
+            except IntegrityError as e:
+                # Carrera de numeración: otra petición creó el mismo número
+                # (uq_chapters_season_number). Rollback limpio y 409.
+                await self.db.rollback()
+                tx_rollback("chapter", season_id, "chapter.develop_next",
+                            error=type(e).__name__)
+                raise ConflictError(
+                    "Otro capítulo de esta temporada se está desarrollando "
+                    "ahora mismo; reintenta en unos instantes."
+                ) from e
             except Exception as e:
                 await self.db.rollback()
-                tx_rollback("chapter", chapter.id, "chapter.develop", error=type(e).__name__)
+                tx_rollback("chapter", season_id, "chapter.develop_next",
+                            error=type(e).__name__)
                 raise
-            op.add(status=chapter.narrative_status, proposals=len(proposals))
+            op.add(chapter_id=chapter.id, number=chapter.number,
+                   status=chapter.narrative_status, proposals=len(proposals))
             return ChapterDevelopmentResult(chapter=chapter, proposals=proposals)
-
-    async def develop_next_chapter(self, season_id: int) -> ChapterDevelopmentResult:
-        """Crea el siguiente capítulo y lo desarrolla dinámicamente (PL-B1).
-
-        Sin lista anticipada: el número lo asigna la temporada (next_number),
-        el título lo decide el LLM y el contenido se deriva del arco + biblia
-        + continuidad. Puerta: la temporada debe tener arco aprobado.
-        """
-        with log_op("chapter.develop_next", season_id=season_id, level=logging.INFO) as op:
-            season = await self.season_repo.get(season_id)
-            if season is None:
-                raise NotFoundError(f"La temporada {season_id} no existe.")
-            if season.arc is None:
-                raise NarrativeStateError(
-                    "La temporada no tiene arco aprobado: planifícala "
-                    "(POST /seasons/{id}/plan/approve) antes de desarrollar "
-                    "capítulos."
-                )
-            chapter = await self.chapter_repo.create(
-                season_id, await self.chapter_repo.next_number(season_id)
-            )
-            await self.db.commit()
-            op.add(chapter_id=chapter.id, number=chapter.number)
-        return await self.develop_chapter(chapter.id)
 
     async def approve_narrative(
         self, chapter_id: int, proposals: list[EventProposal] | None = None
