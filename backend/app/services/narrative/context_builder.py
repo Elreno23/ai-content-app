@@ -15,11 +15,13 @@ from app.models.series import Series
 from app.repositories.character_repository import CharacterRepository
 from app.repositories.location_repository import LocationRepository
 from app.repositories.world_state_repository import WorldStateRepository
+from app.repositories.chapter_repository import ChapterRepository
 
 
 class ContextBuilder:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
+        self.chapter_repo = ChapterRepository(db)
         self.character_repo = CharacterRepository(db)
         self.location_repo = LocationRepository(db)
         self.world_state_repo = WorldStateRepository(db)
@@ -33,13 +35,11 @@ class ContextBuilder:
         todavía no existe: se crea dentro de la transacción del desarrollo.
         """
         series = await self.db.get(Series, season.series_id)
+        next_number = await self.chapter_repo.next_number(season.id)
         previous_rows = await self.db.scalars(
-            select(Chapter)
-            .where(Chapter.season_id == season.id)
-            .order_by(Chapter.number)
+            select(Chapter).where(Chapter.season_id == season.id).order_by(Chapter.number)
         )
         previous_all = previous_rows.all()
-        next_number = (previous_all[-1].number + 1) if previous_all else 1
         previous = [
             {
                 "number": ch.number,
