@@ -49,10 +49,6 @@ class FakeBridge:
     def default_negative(self):
         return "negativo generico"
 
-    @property
-    def prompt_token_limit(self):
-        return self.config.prompt_token_limit
-
     def build_submission(self, positive, negative=None, seed=None):
         if self.fail_submission:
             raise ComfyUIResponseError("ComfyUI rechazó el prompt")
@@ -453,7 +449,7 @@ def test_bridge_without_negative_node(tmp_path):
     )
     submission = bridge.build_submission("positivo")
     assert "77" not in submission.workflow_snapshot["prompt"]
-    assert bridge.prompt_token_limit is None
+    assert bridge.config.prompt_token_limit is None
 
 
 def test_over_limit_llm_prompt_truncated_before_persist_and_dispatch(fresh):

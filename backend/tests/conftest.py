@@ -119,8 +119,10 @@ class FakeBridge:
     """ComfyUIBridge sin red: submission fija, historial controlable."""
 
     def __init__(self, output_dir):
+        from app.services.ai.visual_bridge import WorkflowConfig
+
         self.output_dir = output_dir
-        self.prompt_token_limit = 77
+        self.config = WorkflowConfig()  # prompt_token_limit=77
         self.history = None  # lo setea el test
         self.downloads = 0
 

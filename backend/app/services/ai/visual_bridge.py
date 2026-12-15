@@ -66,11 +66,24 @@ class ComfyUIBridge:
         base_url: str = DEFAULT_BASE_URL,
         output_dir: Path = DEFAULT_OUTPUT_DIR,
         config: WorkflowConfig | None = None,
+        auth_header: str | None = None,
+        submit_timeout: float = 60.0,
+        history_timeout: float = 30.0,
+        output_timeout: float = 120.0,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.output_dir = output_dir
         self.config = config or WorkflowConfig()
         self.workflow_template: dict = self._load_workflow(workflow_path)
+        # Instancia remota (RunPod, DEC-056): cabecera de autenticación
+        # opcional en formato "Nombre: valor", aplicada a todas las llamadas.
+        self._headers: dict[str, str] = {}
+        if auth_header:
+            name, _, value = auth_header.partition(":")
+            self._headers = {name.strip(): value.strip()}
+        self.submit_timeout = submit_timeout
+        self.history_timeout = history_timeout
+        self.output_timeout = output_timeout
 
     def _load_workflow(self, workflow_path: Path) -> dict:
         try:
@@ -100,14 +113,9 @@ class ComfyUIBridge:
                 )
         return workflow
 
-    @property
-    def prompt_token_limit(self) -> int | None:
-        return self.config.prompt_token_limit  # REFACTORIZAR:USAR SELF.confi DIRECTAMENTE
-
-    @property
-    def default_negative(self) -> str:
-        return DEFAULT_NEGATIVE  # REFACTORIZAR: LLAMAR A LA CONSTANTE DIRECTAMENTE
-
+    # Los valores del workflow (límite de tokens del text encoder, negative
+    # por defecto) se consumen DIRECTAMENTE de config/constante (DEC-056):
+    # los consumidores importan DEFAULT_NEGATIVE y leen bridge.config.
     def _apply_injection(
         self,
         positive: str,
@@ -118,7 +126,7 @@ class ComfyUIBridge:
         workflow[self.config.positive_node_id]["inputs"]["text"] = positive
         if self.config.negative_node_id is not None:
             workflow[self.config.negative_node_id]["inputs"]["text"] = (
-                negative if negative is not None else self.default_negative
+                negative if negative is not None else DEFAULT_NEGATIVE
             )
         if seed is not None and self.config.seed_node_id is not None:
             workflow[self.config.seed_node_id]["inputs"]["seed"] = seed
@@ -147,6 +155,16 @@ class ComfyUIBridge:
             params=params,
         )
 
+    @staticmethod
+    def _status_detail(response: httpx.Response, context: str) -> str:
+        """Detalle de error HTTP, con pista específica para 401/403 de proxy."""
+        if response.status_code in (401, 403):
+            return (
+                f"credenciales de acceso rechazadas ({response.status_code}) "
+                f"al {context}: revise COMFY_AUTH_HEADER"
+            )
+        return f"status {response.status_code}"
+
     async def submit_prompt(
         self,
         positive: str,
@@ -156,10 +174,11 @@ class ComfyUIBridge:
         with log_op("comfy.submit", level=logging.INFO, seed=seed) as op:
             submission = self.build_submission(positive, negative, seed)
             try:
-                async with httpx.AsyncClient(timeout=60.0) as client:
+                async with httpx.AsyncClient(timeout=self.submit_timeout) as client:
                     response = await client.post(
                         f"{self.base_url}/prompt",
                         json=submission.workflow_snapshot,
+                        headers=self._headers,
                     )
             except httpx.TimeoutException as e:
                 raise ComfyUITimeoutError("ComfyUI tardó demasiado en aceptar el prompt.") from e
@@ -172,7 +191,8 @@ class ComfyUIBridge:
 
             if response.status_code != 200:
                 raise ComfyUIResponseError(
-                    f"ComfyUI rechazó el prompt (status {response.status_code}): "
+                    f"ComfyUI rechazó el prompt "
+                    f"({self._status_detail(response, 'envío del prompt')}): "
                     f"{response.text[:200]}"
                 )
             try:
@@ -198,8 +218,11 @@ class ComfyUIBridge:
         """Historial de una ejecución. None si aún no existe (en cola/render)."""
         with log_op("comfy.history", level=logging.DEBUG, comfy_prompt_id=prompt_id) as op:
             try:
-                async with httpx.AsyncClient(timeout=30.0) as client:
-                    response = await client.get(f"{self.base_url}/history/{prompt_id}")
+                async with httpx.AsyncClient(timeout=self.history_timeout) as client:
+                    response = await client.get(
+                        f"{self.base_url}/history/{prompt_id}",
+                        headers=self._headers,
+                    )
             except httpx.TimeoutException as e:
                 raise ComfyUITimeoutError(
                     "ComfyUI tardó demasiado en responder el historial."
@@ -212,8 +235,9 @@ class ComfyUIBridge:
                 raise ComfyUIConnectionError(f"Fallo de red contra ComfyUI: {e}") from e
             if response.status_code != 200:
                 raise ComfyUIResponseError(
-                    f"ComfyUI devolvió status {response.status_code} consultando "
-                    f"el historial de {prompt_id}"
+                    f"ComfyUI devolvió "
+                    f"{self._status_detail(response, f'el historial de {prompt_id}')} "
+                    f"consultando el historial de {prompt_id}"
                 )
             try:
                 history = response.json()
@@ -230,7 +254,7 @@ class ComfyUIBridge:
     ) -> bytes:
         with log_op("comfy.output", level=logging.INFO, filename=filename) as op:
             try:
-                async with httpx.AsyncClient(timeout=120.0) as client:
+                async with httpx.AsyncClient(timeout=self.output_timeout) as client:
                     response = await client.get(
                         f"{self.base_url}/view",
                         params={
@@ -238,6 +262,7 @@ class ComfyUIBridge:
                             "subfolder": subfolder,
                             "type": folder_type,
                         },
+                        headers=self._headers,
                     )
             except httpx.TimeoutException as e:
                 raise ComfyUITimeoutError("ComfyUI tardó demasiado en servir el output.") from e
@@ -249,7 +274,8 @@ class ComfyUIBridge:
                 raise ComfyUIConnectionError(f"Fallo de red contra ComfyUI: {e}") from e
             if response.status_code != 200:
                 raise ComfyUIResponseError(
-                    f"ComfyUI no sirvió el output {filename} (status {response.status_code})"
+                    f"ComfyUI no sirvió el output {filename} "
+                    f"({self._status_detail(response, 'la descarga del output')})"
                 )
             op.add(bytes=len(response.content))
             return response.content

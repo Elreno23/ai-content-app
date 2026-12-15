@@ -40,6 +40,13 @@ class Settings(BaseSettings):
         BACKEND_DIR / "app" / "services" / "comfy" / "workflows" / "prueba_1.json"
     )
     generated_output_dir: str = str(BACKEND_DIR / "generated")
+    # Instancia remota (RunPod Secure Cloud, DEC-056): cabecera de
+    # autenticación opcional en formato "Nombre: valor" (p.ej.
+    # "Authorization: Bearer <key>") y timeouts por llamada configurables.
+    comfy_auth_header: str | None = None
+    comfy_submit_timeout: int = 60
+    comfy_history_timeout: int = 30
+    comfy_output_timeout: int = 120
 
     # --- worker (contemplado, sin implementar aún) ---
     poll_interval_seconds: int = 30

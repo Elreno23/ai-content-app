@@ -17,6 +17,11 @@ def test_defaults_match_current_constants():
     assert s.poll_interval_seconds == 30
     assert s.log_format == "json"
     assert s.log_level == "INFO"
+    # ComfyUI remoto (DEC-056): defaults = literales que estaban en el bridge
+    assert s.comfy_auth_header is None
+    assert s.comfy_submit_timeout == 60
+    assert s.comfy_history_timeout == 30
+    assert s.comfy_output_timeout == 120
 
 
 def test_database_url_required(monkeypatch):

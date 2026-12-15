@@ -1421,3 +1421,44 @@ reintento; fallo no consume número); los tests de develop migran al flujo
 único (h3_2: 20, h3_3: 10, h3_4: 23, open06: 6 — los seeds repo-level se
 conservan como anclas FK); `build_chapter_context` eliminado (los 2 tests de
 contexto migran a la nueva firma).
+
+
+---
+
+## DEC-056 ComfyUI remoto (RunPod Secure Cloud): auth opcional, timeouts por entorno y valores de workflow directos [APROBADA — decisión del usuario, implementada]
+
+**Decisión.** La integración con ComfyUI pasa a soportar una instancia
+remota sin cambiar su arquitectura (el bridge ya habla la API HTTP estándar
+de ComfyUI: /prompt, /history/{id}, /view — sin asumir nada del sistema de
+ficheros remoto). Cambios:
+1. **Cabecera de autenticación opcional**: `comfy_auth_header` en Settings
+   (formato "Nombre: valor", p.ej. "Authorization: Bearer <key>"), enviada
+   en las 3 llamadas del bridge; None = comportamiento local intacto.
+   Formato flexible para cubrir el esquema de auth del proxy de RunPod sin
+   acoplar el código a él.
+2. **Timeouts por llamada en Settings** (`comfy_submit_timeout` 60 /
+   `comfy_history_timeout` 30 / `comfy_output_timeout` 120 — antes
+   literales en el bridge), ajustables a la latencia del proxy.
+3. **Errores 401/403 con pista específica** (`ComfyUIResponseError` +
+   "credenciales de acceso rechazadas... revise COMFY_AUTH_HEADER") — antes
+   cualquier non-200 daba mensaje genérico.
+4. **Los `#REFACTORIZAR` del bridge se resuelven**: las properties
+   `prompt_token_limit`/`default_negative` desaparecen; los consumidores leen
+   `bridge.config.prompt_token_limit` (WorkflowConfig) e importan
+   `DEFAULT_NEGATIVE` directamente.
+5. **RunPod Serverless descartado** para esta fase: su API de jobs es otro
+   protocolo y el modelo `Generation` (prompt_id de ComfyUI, ciclo de
+   estados propio) no encajaría sin rehacer el ciclo de vida. El pod se usa
+   siempre encendido con la API HTTP de ComfyUI expuesta.
+6. **Workflow del pod**: `WORKFLOW_PATH` ya es env-configurable; si el pod
+   usa otros modelos se crea un workflow JSON propio sin tocar código
+   (pendiente de conocer el contenido real del pod).
+
+**Motivo.** Conectar el backend con ComfyUI en RunPod Secure Cloud cambiando
+solo configuración y transporte.
+
+**Consecuencias.** Sin migraciones; defaults = literales anteriores (golden
+test ampliado); 6 tests nuevos (URL HTTPS, cabecera en las 3 llamadas,
+sin-auth por defecto, timeouts, 401/403); los archivos PNG siguen
+descargándose a `backend/generated/` local; los marcadores
+`#REFACTORIZAR` quedan resueltos y trazados aquí.

@@ -39,6 +39,10 @@ def get_comfy_bridge() -> ComfyUIBridge:
         workflow_path=Path(s.workflow_path),
         base_url=s.comfy_base_url,
         output_dir=Path(s.generated_output_dir),
+        auth_header=s.comfy_auth_header,
+        submit_timeout=s.comfy_submit_timeout,
+        history_timeout=s.comfy_history_timeout,
+        output_timeout=s.comfy_output_timeout,
     )
 
 

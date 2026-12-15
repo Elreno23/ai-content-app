@@ -125,7 +125,7 @@ class VisualService:
     async def _image_prompt(self, shot: Shot, visual_context: dict) -> str:
         """Decisión 13.1: LLM con fallback determinista, truncado al límite
         del workflow/text encoder."""
-        token_limit = self.bridge.prompt_token_limit
+        token_limit = self.bridge.config.prompt_token_limit
         try:
             prompt = await self.provider.generate_image_prompt(
                 shot.description, visual_context, token_limit

@@ -109,10 +109,13 @@ def test_injection_targets_positive_node_and_keeps_negative():
     assert submission.workflow_snapshot["prompt"]["88"]["inputs"]["text"] == "TEXTO-INJECT"
 
 
-def test_prompt_token_limit_exposed():
+def test_workflow_values_exposed_via_config():
+    """DEC-056: los valores del workflow se consumen directo de config."""
+    from app.services.ai.visual_bridge import DEFAULT_NEGATIVE
+
     bridge = ComfyUIBridge()
-    assert bridge.prompt_token_limit == 77
-    assert bridge.default_negative
+    assert bridge.config.prompt_token_limit == 77
+    assert DEFAULT_NEGATIVE  # negative por defecto (constante del módulo)
 
 
 def test_invalid_workflow_raises_workflow_error(tmp_path):
@@ -125,3 +128,73 @@ def test_invalid_workflow_raises_workflow_error(tmp_path):
 def test_missing_workflow_file_raises_workflow_error(tmp_path):
     with pytest.raises(ComfyUIWorkflowError):
         ComfyUIBridge(workflow_path=tmp_path / "inexistente.json")
+
+
+# ---------- instancia remota (RunPod Secure Cloud, DEC-056) ----------
+
+
+def test_remote_base_url_https(monkeypatch):
+    def handler(request):
+        assert request.url.scheme == "https"
+        assert request.url.host == "pod.proxy.runpod.net"
+        assert request.url.path == "/prompt"
+        return httpx.Response(200, json=SUCCESS_RESPONSE)
+
+    bridge = mock_client(monkeypatch, handler)
+    bridge = ComfyUIBridge(base_url="https://pod.proxy.runpod.net")
+    run(bridge.submit_prompt("prompt de prueba"))
+
+
+def test_auth_header_sent_on_all_calls(monkeypatch):
+    seen = []
+
+    def handler(request):
+        seen.append((request.url.path, request.headers.get("x-runpod-auth")))
+        return httpx.Response(200, json=SUCCESS_RESPONSE)
+
+    bridge = mock_client(monkeypatch, handler)
+    bridge = ComfyUIBridge(auth_header="X-RunPod-Auth: secret-token")
+    run(bridge.submit_prompt("prompt"))
+    run(bridge.get_history("pid"))
+    run(bridge.get_output("img.png"))
+    assert seen == [
+        ("/prompt", "secret-token"),
+        ("/history/pid", "secret-token"),
+        ("/view", "secret-token"),
+    ]
+
+
+def test_no_auth_header_by_default(monkeypatch):
+    def handler(request):
+        assert "x-runpod-auth" not in request.headers
+        return httpx.Response(200, json=SUCCESS_RESPONSE)
+
+    bridge = mock_client(monkeypatch, handler)
+    run(bridge.submit_prompt("prompt"))
+
+
+def test_timeouts_from_constructor():
+    bridge = ComfyUIBridge(
+        submit_timeout=90, history_timeout=45, output_timeout=300
+    )
+    assert bridge.submit_timeout == 90
+    assert bridge.history_timeout == 45
+    assert bridge.output_timeout == 300
+
+
+def test_401_gives_credentials_hint(monkeypatch):
+    def handler(request):
+        return httpx.Response(401, text="unauthorized")
+
+    bridge = mock_client(monkeypatch, handler)
+    with pytest.raises(ComfyUIResponseError, match="credenciales de acceso"):
+        run(bridge.submit_prompt("prompt"))
+
+
+def test_403_on_history_gives_credentials_hint(monkeypatch):
+    def handler(request):
+        return httpx.Response(403, text="forbidden")
+
+    bridge = mock_client(monkeypatch, handler)
+    with pytest.raises(ComfyUIResponseError, match="credenciales de acceso"):
+        run(bridge.get_history("pid"))
