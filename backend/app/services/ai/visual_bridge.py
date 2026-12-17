@@ -17,7 +17,7 @@ from app.core.exceptions import (
 logger = logging.getLogger(__name__)
 
 DEFAULT_WORKFLOW_PATH = (
-    Path(__file__).resolve().parents[1] / "comfy" / "workflows" / "prueba_1.json"
+    Path(__file__).resolve().parents[1] / "comfy" / "workflows" / "flux3_klein_base_int8_t2i.json"
 )
 DEFAULT_BASE_URL = "http://127.0.0.1:8188"
 DEFAULT_NEGATIVE = (
@@ -33,14 +33,20 @@ class WorkflowConfig:
     """Puntos de inyección y límites del workflow cargado.
 
     Todo lo específico del modelo/flujo (nodos, límite de tokens del text
-    encoder, seed) vive aquí: cambiar de workflow o modelo no debe requerir
-    tocar VisualService ni los proveedores.
+    encoder, seed, campo de inyección del prompt) vive aquí: cambiar de
+    workflow o modelo no debe requerir tocar VisualService ni los
+    proveedores.
+
+    Defaults = Flux3 Klein (DEC-057): sin prompt negativo, prosa natural
+    (FLUX usa T5: sin límite de 77 tokens de CLIP) y el prompt se inyecta en
+    el campo `value` de un PrimitiveStringMultiline.
     """
 
-    positive_node_id: str = "88"
-    negative_node_id: str | None = "77"
-    seed_node_id: str | None = "82"
-    prompt_token_limit: int | None = 77
+    positive_node_id: str = "28"
+    negative_node_id: str | None = None  # FLUX3: no hay prompt negativo
+    seed_node_id: str | None = "128:107"
+    prompt_token_limit: int | None = None
+    prompt_field: str = "value"  # campo de `inputs` donde se inyecta el prompt
 
 
 @dataclass
@@ -74,6 +80,7 @@ class ComfyUIBridge:
         self.base_url = base_url.rstrip("/")
         self.output_dir = output_dir
         self.config = config or WorkflowConfig()
+        self.workflow_name = workflow_path.stem
         self.workflow_template: dict = self._load_workflow(workflow_path)
         # Instancia remota (RunPod, DEC-056): cabecera de autenticación
         # opcional en formato "Nombre: valor", aplicada a todas las llamadas.
@@ -99,10 +106,15 @@ class ComfyUIBridge:
             ) from e
 
         node = workflow.get(self.config.positive_node_id)
-        if not isinstance(node, dict) or node.get("class_type") != "CLIPTextEncode":
+        if (
+            not isinstance(node, dict)
+            or not isinstance(node.get("inputs"), dict)
+            or self.config.prompt_field not in node["inputs"]
+        ):
             raise ComfyUIWorkflowError(
                 f"El workflow no contiene el nodo '{self.config.positive_node_id}' "
-                "(CLIPTextEncode) para inyectar el prompt positivo"
+                f"con el campo '{self.config.prompt_field}' para inyectar el "
+                "prompt positivo"
             )
         if self.config.negative_node_id is not None:
             neg = workflow.get(self.config.negative_node_id)
@@ -110,6 +122,17 @@ class ComfyUIBridge:
                 raise ComfyUIWorkflowError(
                     f"El workflow no contiene el nodo negativo "
                     f"'{self.config.negative_node_id}' (CLIPTextEncode)"
+                )
+        if self.config.seed_node_id is not None:
+            seed_node = workflow.get(self.config.seed_node_id)
+            if (
+                not isinstance(seed_node, dict)
+                or not isinstance(seed_node.get("inputs"), dict)
+                or "seed" not in seed_node["inputs"]
+            ):
+                raise ComfyUIWorkflowError(
+                    f"El workflow no contiene el nodo '{self.config.seed_node_id}' "
+                    "con campo 'seed' para la semilla"
                 )
         return workflow
 
@@ -123,7 +146,7 @@ class ComfyUIBridge:
         seed: int | None,
     ) -> dict:
         workflow = copy.deepcopy(self.workflow_template)
-        workflow[self.config.positive_node_id]["inputs"]["text"] = positive
+        workflow[self.config.positive_node_id]["inputs"][self.config.prompt_field] = positive
         if self.config.negative_node_id is not None:
             workflow[self.config.negative_node_id]["inputs"]["text"] = (
                 negative if negative is not None else DEFAULT_NEGATIVE
@@ -142,7 +165,7 @@ class ComfyUIBridge:
         y para que VisualService persista el snapshot antes del envío)."""
         workflow = self._apply_injection(positive, negative, seed)
         params: dict = {
-            "workflow": "prueba_1",
+            "workflow": self.workflow_name,
             "positive_node": self.config.positive_node_id,
         }
         if seed is not None:

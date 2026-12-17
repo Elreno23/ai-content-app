@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     # --- ComfyUI ---
     comfy_base_url: str = "http://127.0.0.1:8188"
     workflow_path: str = str(
-        BACKEND_DIR / "app" / "services" / "comfy" / "workflows" / "prueba_1.json"
+        BACKEND_DIR / "app" / "services" / "comfy" / "workflows" / "flux3_klein_base_int8_t2i.json"
     )
     generated_output_dir: str = str(BACKEND_DIR / "generated")
     # Instancia remota (RunPod Secure Cloud, DEC-056): cabecera de

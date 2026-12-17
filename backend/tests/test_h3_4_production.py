@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 from sqlalchemy import select
@@ -250,7 +251,7 @@ def test_dispatch_fallback_on_llm_failure(fresh):
             provider = LlmImagePromptProvider(error=LLMResponseError("fallo"))
             visual = VisualService(session, provider, FakeBridge())
             result = await visual.dispatch_shot(shot_id, {"character_appearances": []})
-            assert result.generation.prompt_text.endswith("detailed")
+            assert result.generation.prompt_text.endswith("sharp focus.")
 
     run(body())
 
@@ -412,13 +413,28 @@ def test_attempt_numbers_never_repeat(fresh):
 
 
 def test_bridge_injects_negative_and_seed(tmp_path):
+    """Workflow con negative (no FLUX): la inyección funciona cuando
+    WorkflowConfig lo declara (soporte legacy conservado)."""
+    wf_path = tmp_path / "legacy.json"
+    wf_path.write_text(
+        json.dumps(
+            {
+                "88": {"class_type": "CLIPTextEncode", "inputs": {"text": ""}},
+                "77": {"class_type": "CLIPTextEncode", "inputs": {"text": ""}},
+                "82": {"class_type": "KSampler", "inputs": {"seed": 0}},
+            }
+        ),
+        encoding="utf-8",
+    )
     bridge = ComfyUIBridge(
+        workflow_path=wf_path,
         output_dir=tmp_path,
         config=WorkflowConfig(
             positive_node_id="88",
             negative_node_id="77",
             seed_node_id="82",
             prompt_token_limit=77,
+            prompt_field="text",
         ),
     )
     submission = bridge.build_submission("positivo", negative=None, seed=123)
@@ -430,21 +446,22 @@ def test_bridge_injects_negative_and_seed(tmp_path):
 
 
 def test_bridge_without_negative_node(tmp_path):
-    wf_path = tmp_path / "wf.json"
+    """DEC-057: el workflow FLUX real no tiene negative y el bridge lo carga."""
     full = json.loads(
-        __import__("pathlib")
-        .Path(
-            r"C:\Users\ASUS\Desktop\ai-content\backend\app\services\comfy\workflows\prueba_1.json"
+        Path("app/services/comfy/workflows/flux3_klein_base_int8_t2i.json").read_text(
+            encoding="utf-8"
         )
-        .read_text(encoding="utf-8")
     )
-    full.pop("77")
+    wf_path = tmp_path / "wf.json"
     wf_path.write_text(json.dumps(full), encoding="utf-8")
     bridge = ComfyUIBridge(
         workflow_path=wf_path,
         output_dir=tmp_path,
         config=WorkflowConfig(
-            positive_node_id="88", negative_node_id=None, seed_node_id=None, prompt_token_limit=None
+            positive_node_id="28",
+            negative_node_id=None,
+            seed_node_id=None,
+            prompt_token_limit=None,
         ),
     )
     submission = bridge.build_submission("positivo")

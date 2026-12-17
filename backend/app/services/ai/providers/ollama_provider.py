@@ -377,14 +377,22 @@ class OllamaProvider(BaseAIProvider):
         limit_line = (
             f"Máximo {token_limit} tokens (~{int(token_limit * 0.75)} palabras)."
             if token_limit is not None
-            else "Sin límite estricto de longitud."
+            else "Sin límite estricto de longitud: una descripción rica y completa."
         )
-        return f"""Beat narrativo (español): "{beat_text}"
+        return f"""Eres el director de fotografía de una serie narrativa. Escribe el prompt
+de imagen para el generador Flux3 Klein a partir del beat narrativo (en español)
+y del contexto visual.
+
+Beat narrativo (español): "{beat_text}"
 Contexto visual:
 {json.dumps(visual_context, ensure_ascii=False, indent=1)}
 
-Escribe un prompt de generación de imagen para Stable Diffusion en inglés:
-- Separado por comas, SIN prosa narrativa ni frases completas.
-- Estructura: sujeto principal, acción congelada, entorno, iluminación, atmósfera, estilo.
+REGLAS:
+- Escribe el prompt EN INGLÉS, en PROSA NATURAL: una descripción fotográfica
+  fluida y continua (FLUX entiende lenguaje natural; NO uses listas de
+  keywords separadas por comas al estilo Stable Diffusion).
+- Describe lo que se VE en la imagen congelada: sujeto principal, acción,
+  entorno, iluminación, atmósfera, estilo y detalles de piel/textura.
+- No incluyas texto, tipografía, marcas de agua ni elementes gráficos.
 - {limit_line}
 - Devuelve SOLO el prompt, sin comillas ni explicaciones."""

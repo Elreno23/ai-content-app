@@ -43,7 +43,9 @@ def test_success_returns_prompt_id(monkeypatch):
     bridge = mock_client(monkeypatch, handler)
     submission = run(bridge.submit_prompt("Juan llega a la casa."))
     assert submission.prompt_id == SUCCESS_RESPONSE["prompt_id"]
-    assert submission.workflow_snapshot["prompt"]["88"]["inputs"]["text"] == "Juan llega a la casa."
+    assert (
+        submission.workflow_snapshot["prompt"]["28"]["inputs"]["value"] == "Juan llega a la casa."
+    )
 
 
 def test_node_errors_raises_response_error(monkeypatch):
@@ -103,24 +105,25 @@ def test_connect_error_raises_connection_error(monkeypatch):
         run(bridge.submit_prompt("Juan llega a la casa."))
 
 
-def test_injection_targets_positive_node_and_keeps_negative():
+def test_injection_targets_positive_node():
+    """DEC-057: el prompt se inyecta en el campo `value` del nodo 28; sin
+    negative (FLUX no usa prompt negativo)."""
     bridge = ComfyUIBridge()
     submission = bridge.build_submission("TEXTO-INJECT")
-    assert submission.workflow_snapshot["prompt"]["88"]["inputs"]["text"] == "TEXTO-INJECT"
+    assert submission.workflow_snapshot["prompt"]["28"]["inputs"]["value"] == "TEXTO-INJECT"
+    assert submission.params["workflow"] == "flux3_klein_base_int8_t2i"
 
 
 def test_workflow_values_exposed_via_config():
-    """DEC-056: los valores del workflow se consumen directo de config."""
-    from app.services.ai.visual_bridge import DEFAULT_NEGATIVE
-
+    """DEC-056/057: los valores del workflow se consumen directo de config."""
     bridge = ComfyUIBridge()
-    assert bridge.config.prompt_token_limit == 77
-    assert DEFAULT_NEGATIVE  # negative por defecto (constante del módulo)
+    assert bridge.config.prompt_token_limit is None  # FLUX/T5: sin límite
+    assert bridge.config.negative_node_id is None
 
 
 def test_invalid_workflow_raises_workflow_error(tmp_path):
     bad_workflow = tmp_path / "bad.json"
-    bad_workflow.write_text('{"88": {"class_type": "OtroNodo", "inputs": {}}}', encoding="utf-8")
+    bad_workflow.write_text('{"28": {"class_type": "OtroNodo", "inputs": {}}}', encoding="utf-8")
     with pytest.raises(ComfyUIWorkflowError):
         ComfyUIBridge(workflow_path=bad_workflow)
 
@@ -174,9 +177,7 @@ def test_no_auth_header_by_default(monkeypatch):
 
 
 def test_timeouts_from_constructor():
-    bridge = ComfyUIBridge(
-        submit_timeout=90, history_timeout=45, output_timeout=300
-    )
+    bridge = ComfyUIBridge(submit_timeout=90, history_timeout=45, output_timeout=300)
     assert bridge.submit_timeout == 90
     assert bridge.history_timeout == 45
     assert bridge.output_timeout == 300

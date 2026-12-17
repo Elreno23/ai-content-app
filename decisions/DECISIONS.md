@@ -1462,3 +1462,46 @@ test ampliado); 6 tests nuevos (URL HTTPS, cabecera en las 3 llamadas,
 sin-auth por defecto, timeouts, 401/403); los archivos PNG siguen
 descargándose a `backend/generated/` local; los marcadores
 `#REFACTORIZAR` quedan resueltos y trazados aquí.
+
+
+---
+
+## DEC-057 Workflow Flux3 Klein: sin prompt negativo, prosa natural e inyección por campo [APROBADA — decisión del usuario, implementada]
+
+**Decisión.** El workflow de producción cambia a **Flux3 Klein** 
+(`flux3_klein_base_int8_t2i.json`, exportado en formato API desde ComfyUI — 
+el archivo en formato UI que el usuario colocó no es consumible por el 
+bridge, que espera dict por node id con `class_type`/`inputs`; `prueba_1.json`
+se elimina). Cambios:
+1. **`WorkflowConfig` con defaults Flux3**: `positive_node_id="28"` 
+   (PrimitiveStringMultiline), `negative_node_id=None` (**FLUX no usa prompt
+   negativo** — el nodo 128:105 queda vacío por diseño del workflow, sin
+   inyección), `seed_node_id="128:107"` (KSampler del subgraph aplanado),
+   `prompt_token_limit=None` (**FLUX usa T5: prosa larga sin límite**; el
+   límite 77 de CLIP de SD1.5 ya no aplica) y nuevo campo `prompt_field`
+   (`"value"`: el prompt ya no se inyecta siempre en `inputs.text`).
+2. **Validación de carga generalizada**: el nodo positivo ya no exige ser
+   `CLIPTextEncode` — exige existir y tener el campo de inyección; el nodo
+   de seed se valida explícitamente (existe + campo `seed`). Los node ids
+   aplanados con dos puntos (`128:107`) son claves de dict y el bridge los
+   soporta tal cual.
+3. **Instrucciones del LLM para shots** (`_image_prompt_instruction`): de
+   keyword-soup de Stable Diffusion a **prosa natural en inglés** (FLUX
+   entiende lenguaje natural): descripción fotográfica fluida de la imagen
+   congelada (sujeto, acción, entorno, luz, atmósfera, textura), sin texto/
+   tipografía. Fallback determinista (`_deterministic_prompt` + 
+   `FALLBACK_STYLE_SUFFIX`) en prosa, no comma-join.
+4. **El upsampler interno del workflow (qwen3.5_9b, subgraph 127)** queda
+   tal como el usuario lo configuró: nuestro LLM genera el prompt y el
+   workflow lo refina (doble refinado); su seed interno (127:111) es fijo y
+   no lo tocamos. `params["workflow"]` ahora deriva del nombre real del
+   archivo (`workflow_name`) en lugar del literal "prueba_1".
+
+**Motivo.** Migrar el modelo de imagen del proyecto a Flux3 Klein conforme a
+la decisión del usuario, que además elimina el prompt negativo.
+
+**Consecuencias.** El truncado por comas queda no-op con límite None; el
+endpoint de despacho y los estados no cambian; los tests de inyección se
+actualizan al nuevo workflow (incluido un test de workflow legacy con
+negative para conservar el soporte de `WorkflowConfig` no-FLUX); DEC-056
+(remoto RunPod) sigue vigente sobre este mismo bridge.

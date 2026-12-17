@@ -59,7 +59,9 @@ Services/ai:
   OllamaProvider       generate_chapter_structure + generate_rolling_summary
                        + generate_image_prompt (qwen-local, think:false)
   ComfyUIBridge        submit_prompt → prompt_id; get_history; get_output
-                       (WorkflowConfig: nodos de inyección, límite de tokens, seed)
+                       (WorkflowConfig: nodos de inyección, campo del prompt,
+                       seed, límite de tokens — workflow Flux3 Klein sin
+                       prompt negativo, DEC-057)
 Core/logging          observabilidad estructurada (JSON|texto por entorno):
                        log_op (start/finish/duración/error) en las 7 operaciones,
                        state_change, tx_commit/tx_rollback, validation_rejected,

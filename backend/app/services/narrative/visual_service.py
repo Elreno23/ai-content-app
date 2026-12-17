@@ -34,7 +34,10 @@ from app.services.ai.visual_bridge import ComfyUIBridge
 
 logger = logging.getLogger(__name__)
 
-FALLBACK_STYLE_SUFFIX = "cinematic composition, dramatic lighting, detailed"
+FALLBACK_STYLE_SUFFIX = (
+    "cinematic composition with dramatic lighting, richly detailed textures, "
+    "photorealistic rendering, sharp focus"
+)
 
 
 @dataclass
@@ -115,12 +118,13 @@ class VisualService:
         }
 
     def _deterministic_prompt(self, shot: Shot, visual_context: dict) -> str:
+        """Prompt determinista en prosa natural (FLUX entiende lenguaje
+        natural; no keyword-soup de Stable Diffusion)."""
         parts = [shot.description]
         parts += [f"{c} appearance" for c in visual_context.get("character_appearances", [])]
         if visual_context.get("location_visual"):
             parts.append(visual_context["location_visual"])
-        parts.append(FALLBACK_STYLE_SUFFIX)
-        return ", ".join(parts)
+        return ", ".join(parts) + ". " + FALLBACK_STYLE_SUFFIX + "."
 
     async def _image_prompt(self, shot: Shot, visual_context: dict) -> str:
         """Decisión 13.1: LLM con fallback determinista, truncado al límite
