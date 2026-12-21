@@ -275,7 +275,9 @@ class ComfyUIBridge:
     async def get_output(
         self, filename: str, subfolder: str = "", folder_type: str = "temp"
     ) -> bytes:
-        with log_op("comfy.output", level=logging.INFO, filename=filename) as op:
+        # 'filename' es un atributo reservado de logging.LogRecord: usar
+        # 'output_file' evita el KeyError "Attempt to overwrite 'filename'".
+        with log_op("comfy.output", level=logging.INFO, output_file=filename) as op:
             try:
                 async with httpx.AsyncClient(timeout=self.output_timeout) as client:
                     response = await client.get(

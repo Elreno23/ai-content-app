@@ -16,9 +16,9 @@
   },
   "19": {
     "inputs": {
-      "aspect_ratio": "1:1 (Square)",
-      "megapixels": 4,
-      "multiple": 16
+      "aspect_ratio": "16:9 (Widescreen)",
+      "megapixels": 1.98,
+      "multiple": 8
     },
     "class_type": "ResolutionSelector",
     "_meta": {
@@ -91,7 +91,7 @@
   },
   "127:116": {
     "inputs": {
-      "switch": true,
+      "switch": false,
       "on_false": [
         "127:27",
         0
@@ -413,7 +413,7 @@
   "128:107": {
     "inputs": {
       "seed": 758781618552631,
-      "steps": 50,
+      "steps": 30,
       "cfg": 4,
       "sampler_name": "euler",
       "scheduler": "simple",
@@ -437,7 +437,7 @@
     },
     "class_type": "KSampler",
     "_meta": {
-      "title": "KSampler (base: 50 steps, cfg 4)",
+      "title": "KSampler (base: 30 steps, cfg 4)",
       "cnr_id": "comfy-core",
       "ver": "0.46.0"
     }
