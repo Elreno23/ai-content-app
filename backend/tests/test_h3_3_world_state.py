@@ -271,6 +271,7 @@ def test_rolling_summary_upsert_single_row(fresh):
 
 def test_develop_atomic_on_llm_failure(fresh):
     """DEC-055: un fallo del LLM no deja filas ni consume número."""
+
     async def body():
         chapter_id, season_id = None, None
         async with make_session_maker(fresh)() as session:

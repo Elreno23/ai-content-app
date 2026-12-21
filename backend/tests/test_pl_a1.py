@@ -124,24 +124,25 @@ def test_define_rejects_invalid_proposal(client):
 
 def test_series_fully_immutable(client):
     """DEC-051: la serie es inmutable desde su creación — NO existe
-    operación de actualización (PATCH -> 405)."""
+    operación de actualización (PATCH -> 405) ni creación directa."""
     tc, _, _ = client
     _definition_provider()
-    sid_manual = tc.post("/series", json={"name": "Manual", "bible": {"tone": "noir"}}).json()["id"]
 
-    r = tc.patch(f"/series/{sid_manual}", json={"bible": {"tone": "otro"}})
+    # la creación directa ya no existe (DEC-049): sin POST /series
+    r = tc.post("/series", json={"name": "Manual", "bible": {"tone": "noir"}})
     assert r.status_code == 405
-    r = tc.patch(f"/series/{sid_manual}", json={"name": "Cambiada"})
-    assert r.status_code == 405
-    # la serie queda intacta
-    s = tc.get(f"/series/{sid_manual}").json()
-    assert s["name"] == "Manual" and s["bible"] == {"tone": "noir"}
 
     sid = tc.post("/series/define", json={"definition": VALID_PROPOSAL}).json()["series"]["id"]
-    r = tc.patch(f"/series/{sid}", json={"name": "Retitulada", "max_chapters_per_season": 12})
+    r = tc.patch(f"/series/{sid}", json={"bible": {"tone": "otro"}})
     assert r.status_code == 405
+    r = tc.patch(
+        f"/series/{sid}", json={"name": "Retitulada", "max_chapters_per_season": 12}
+    )
+    assert r.status_code == 405
+    # la serie queda intacta (nombre override + biblia write-once del proposal)
     s = tc.get(f"/series/{sid}").json()
     assert s["name"] == "Operación Medianoche"
+    assert s["bible"]["endgame"].startswith("Expone")
 
 
 def test_define_rollback_on_failure(client):

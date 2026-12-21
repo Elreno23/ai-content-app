@@ -23,7 +23,6 @@ from app.schemas.api_models import (
     SeriesApprovalIn,
     SeriesCreatedOut,
     SeriesGenerateIn,
-    SeriesIn,
     SeriesOut,
     SeriesProposalOut,
 )
@@ -34,17 +33,6 @@ router = APIRouter(prefix="/series", tags=["series"])
 
 async def _repo(db: AsyncSession = Depends(get_db)) -> SeriesRepository:
     return SeriesRepository(db)
-
-
-@router.post("", response_model=SeriesOut, status_code=status.HTTP_201_CREATED)
-async def create_series(
-    body: SeriesIn,
-    repo: SeriesRepository = Depends(_repo),
-    db: AsyncSession = Depends(get_db),
-) -> SeriesOut:
-    series = await repo.create(body.name, body.bible, body.max_chapters_per_season)
-    await db.commit()
-    return series
 
 
 # --- Definición de serie: LLM propone (stateless), humano aprueba ---

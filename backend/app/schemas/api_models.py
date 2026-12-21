@@ -33,14 +33,7 @@ class Out(BaseModel):
 
 # --- Series ---
 
-
-class SeriesIn(StrictIn):
-    name: str = Field(min_length=1, max_length=200)
-    bible: dict | None = None
-    max_chapters_per_season: int | None = Field(default=None, ge=1)
-
-
-class SeriesOut(Out):
+class SeriesOut(Out): 
     id: int
     name: str
     bible: dict | None
@@ -302,7 +295,7 @@ class ApproveOutcome(BaseModel):
 
 
 __all__ = [
-    "SeriesIn",
+  
     "SeriesOut",
     "SeriesHintsIn",
     "SeriesGenerateIn",

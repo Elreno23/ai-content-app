@@ -10,6 +10,7 @@ from app.schemas.api_models import ChapterStructureOut
 import app.dependencies as deps
 from app.main import app
 from tests.conftest import FakeProvider  # noqa: F401  (referencia para IDE)
+from tests.test_pl_a1 import VALID_PROPOSAL
 
 
 def test_http_correlation_middleware(client):
@@ -36,6 +37,20 @@ def _develop_next(tc, seid: int) -> int:
     return r.json()["chapter"]["id"]
 
 
+def _define_series(tc, name: str = "S", max_chapters_per_season: int | None = None) -> int:
+    """Crea la serie vía el flujo vigente (DEC-049): POST /series/define.
+
+    La definición no llama al LLM (la propuesta viaja ya validada); devuelve
+    el id de la serie creada.
+    """
+    body = {"definition": VALID_PROPOSAL, "name": name}
+    if max_chapters_per_season is not None:
+        body["max_chapters_per_season"] = max_chapters_per_season
+    r = tc.post("/series/define", json=body)
+    assert r.status_code == 201, r.text
+    return r.json()["series"]["id"]
+
+
 class FailingChapterProvider(FakeProvider):
     """FakeProvider que falla solo en generate_chapter_structure (reintento)."""
 
@@ -51,13 +66,16 @@ def _approve_arc(tc, seid: int) -> None:
     assert r.status_code == 200, r.text
 
 
-def test_series_crud_and_404(client):
+def test_series_define_and_404(client):
     tc, _, _ = client
-    r = tc.post("/series", json={"name": "Mi Serie", "max_chapters_per_season": 5})
-    assert r.status_code == 201, r.text
-    body = r.json()
-    sid = body["id"]
+    sid = _define_series(tc, name="Mi Serie", max_chapters_per_season=5)
+    body = tc.get(f"/series/{sid}").json()
+    assert body["name"] == "Mi Serie"
     assert body["max_chapters_per_season"] == 5
+
+    # la creación directa ya no existe (DEC-049): solo /series/define
+    r = tc.post("/series", json={"name": "Directa"})
+    assert r.status_code == 405
 
     r = tc.get("/series")
     assert r.status_code == 200 and len(r.json()) == 1
@@ -76,7 +94,7 @@ def test_series_crud_and_404(client):
 
 def test_season_and_chapter_crud_auto_number(client):
     tc, _, _ = client
-    sid = tc.post("/series", json={"name": "S"}).json()["id"]
+    sid = _define_series(tc)
     s1 = tc.post(f"/series/{sid}/seasons", json={})
     assert s1.status_code == 201 and s1.json()["number"] == 1
     s2 = tc.post(f"/series/{sid}/seasons", json={}).json()
@@ -98,7 +116,7 @@ def test_season_and_chapter_crud_auto_number(client):
 def test_develop_next_auto_number(client):
     """develop-next asigna la numeración de la temporada (1, 2, ...)."""
     tc, _, _ = client
-    sid = tc.post("/series", json={"name": "S"}).json()["id"]
+    sid = _define_series(tc)
     seid = tc.post(f"/series/{sid}/seasons", json={}).json()["id"]
     _approve_arc(tc, seid)
     c1 = _develop_next(tc, seid)
@@ -113,7 +131,7 @@ def test_develop_failure_leaves_no_rows_and_delete_protection(client):
     """DEC-055: un fallo del LLM no deja filas ni consume número; el
     reintento es volver a llamar develop-next. DELETE protege lo aprobado."""
     tc, _, fake_provider = client
-    sid = tc.post("/series", json={"name": "S"}).json()["id"]
+    sid = _define_series(tc)
     seid = tc.post(f"/series/{sid}/seasons", json={}).json()["id"]
     _approve_arc(tc, seid)
 
@@ -137,22 +155,23 @@ def test_develop_failure_leaves_no_rows_and_delete_protection(client):
 
 def test_catalog_characters_locations(client):
     tc, _, _ = client
-    sid = tc.post("/series", json={"name": "S"}).json()["id"]
-    r = tc.post(f"/series/{sid}/characters", json={"name": "Ana", "description": "Protagonista"})
+    sid = _define_series(tc)
+    # el define ya materializó el catálogo del proposal (Ana/Embajada)
+    assert [c["name"] for c in tc.get(f"/series/{sid}/characters").json()] == ["Ana"]
+    r = tc.post(f"/series/{sid}/characters", json={"name": "Bea", "description": "Aliada"})
     assert r.status_code == 201 and r.json()["series_id"] == sid
     r = tc.post(f"/series/{sid}/locations", json={"name": "Base", "visual_prompt": "base militar"})
     assert r.status_code == 201
     r = tc.get(f"/series/{sid}/characters")
-    assert [c["name"] for c in r.json()] == ["Ana"]
+    assert [c["name"] for c in r.json()] == ["Ana", "Bea"]
     r = tc.get("/series/9999/characters")
     assert r.status_code == 404
 
 
 def test_character_duplicate_name_409(client):
     tc, _, _ = client
-    sid = tc.post("/series", json={"name": "S"}).json()["id"]
-    tc.post(f"/series/{sid}/characters", json={"name": "Ana"})
-
+    sid = _define_series(tc)
+    # "Ana" ya existe vía el catálogo del define: duplicado -> 409
     r = tc.post(f"/series/{sid}/characters", json={"name": "Ana"})
     assert r.status_code == 409, r.text
 
@@ -160,10 +179,9 @@ def test_character_duplicate_name_409(client):
     r = tc.post(f"/series/{sid}/characters", json={"name": "ANA"})
     assert r.status_code == 409
 
-    # misma cadena en otra serie: permitida
-    sid2 = tc.post("/series", json={"name": "S2"}).json()["id"]
-    r = tc.post(f"/series/{sid2}/characters", json={"name": "Ana"})
-    assert r.status_code == 201
+    # otra serie (con su propia "Ana" sembrada): la constraint es por serie
+    sid2 = _define_series(tc, name="S2")
+    assert [c["name"] for c in tc.get(f"/series/{sid2}/characters").json()] == ["Ana"]
 
     # el rollback garantiza que la sesión quedó utilizable tras el conflicto
     r = tc.post(f"/series/{sid}/characters", json={"name": "Bea"})
@@ -210,8 +228,11 @@ def test_is_unique_violation_helper():
 
 def test_location_duplicate_name_409(client):
     tc, _, _ = client
-    sid = tc.post("/series", json={"name": "S"}).json()["id"]
-    tc.post(f"/series/{sid}/locations", json={"name": "Base"})
+    sid = _define_series(tc)
+    # "Embajada" ya existe vía el catálogo del define; "Base" es nueva
+    assert [loc["name"] for loc in tc.get(f"/series/{sid}/locations").json()] == ["Embajada"]
+    r = tc.post(f"/series/{sid}/locations", json={"name": "Base"})
+    assert r.status_code == 201
 
     r = tc.post(f"/series/{sid}/locations", json={"name": "Base"})
     assert r.status_code == 409, r.text
@@ -224,12 +245,12 @@ def test_location_duplicate_name_409(client):
     r = tc.post(f"/series/{sid}/locations", json={"name": "Puerto"})
     assert r.status_code == 201
     names = [loc["name"] for loc in tc.get(f"/series/{sid}/locations").json()]
-    assert names == ["Base", "Puerto"]
+    assert sorted(names) == ["Base", "Embajada", "Puerto"]
 
 
 def test_world_reads_404_before_approve(client):
     tc, _, _ = client
-    sid = tc.post("/series", json={"name": "S"}).json()["id"]
+    sid = _define_series(tc)
     seid = tc.post(f"/series/{sid}/seasons", json={}).json()["id"]
     _approve_arc(tc, seid)
     cid = _develop_next(tc, seid)
@@ -241,7 +262,7 @@ def test_world_reads_404_before_approve(client):
 
 def test_develop_approve_full_flow(client):
     tc, fake_bridge, fake_provider = client
-    sid = tc.post("/series", json={"name": "S"}).json()["id"]
+    sid = _define_series(tc)
     seid = tc.post(f"/series/{sid}/seasons", json={}).json()["id"]
     _approve_arc(tc, seid)
     cid = _develop_next(tc, seid)
@@ -290,7 +311,7 @@ def test_develop_approve_full_flow(client):
 
 def test_shot_dispatch_poll_approve_flow(client):
     tc, fake_bridge, fake_provider = client
-    sid = tc.post("/series", json={"name": "S"}).json()["id"]
+    sid = _define_series(tc)
     seid = tc.post(f"/series/{sid}/seasons", json={}).json()["id"]
     _approve_arc(tc, seid)
     cid = _develop_next(tc, seid)
@@ -346,9 +367,10 @@ def test_shot_dispatch_poll_approve_flow(client):
 def test_catalog_deletion_rejected_409(client):
     """DEC-054: el catálogo (characters/locations) no admite borrado físico."""
     tc, _, _ = client
-    sid = tc.post("/series", json={"name": "S"}).json()["id"]
-    cid = tc.post(f"/series/{sid}/characters", json={"name": "Ana"}).json()["id"]
-    lid = tc.post(f"/series/{sid}/locations", json={"name": "Base"}).json()["id"]
+    sid = _define_series(tc)
+    # ids del catálogo materializado por el define
+    cid = tc.get(f"/series/{sid}/characters").json()[0]["id"]
+    lid = tc.get(f"/series/{sid}/locations").json()[0]["id"]
 
     r = tc.delete(f"/characters/{cid}")
     assert r.status_code == 409
@@ -362,7 +384,7 @@ def test_catalog_deletion_rejected_409(client):
 def test_destructive_deletes_protected_409(client):
     """DEC-054: series/temporadas con contenido desarrollado no se eliminan."""
     tc, _, _ = client
-    sid = tc.post("/series", json={"name": "S"}).json()["id"]
+    sid = _define_series(tc)
     seid = tc.post(f"/series/{sid}/seasons", json={}).json()["id"]
     _approve_arc(tc, seid)
     cid = _develop_next(tc, seid)
@@ -379,5 +401,5 @@ def test_destructive_deletes_protected_409(client):
     assert r.status_code == 409
 
     # serie vacía (sin contenido) sí es eliminable
-    sid2 = tc.post("/series", json={"name": "Vacia"}).json()["id"]
+    sid2 = _define_series(tc, name="Vacia")
     assert tc.delete(f"/series/{sid2}").status_code == 204

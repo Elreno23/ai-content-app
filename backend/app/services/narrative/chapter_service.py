@@ -96,9 +96,7 @@ class ChapterService:
             prompt = self._build_development_prompt(context)
             structure = await self.provider.generate_chapter_structure(prompt)
             try:
-                chapter = await self.chapter_repo.create(
-                    season.id, context["chapter_number"]
-                )
+                chapter = await self.chapter_repo.create(season.id, context["chapter_number"])
                 await self.db.flush()  # id disponible para escenas/beats/eventos
                 await self._persist_structure(chapter, structure, season.series_id)
                 # DEC-052: el desarrollo NO persiste eventos; valida las
@@ -109,27 +107,28 @@ class ChapterService:
                 )
                 from_state = chapter.narrative_status  # 'planned' (default)
                 chapter.narrative_status = "narrative_complete"
-                state_change("chapter", chapter.id, from_state,
-                             chapter.narrative_status)
+                state_change("chapter", chapter.id, from_state, chapter.narrative_status)
                 await self.db.commit()
                 tx_commit("chapter", chapter.id, "chapter.develop_next")
             except IntegrityError as e:
                 # Carrera de numeración: otra petición creó el mismo número
                 # (uq_chapters_season_number). Rollback limpio y 409.
                 await self.db.rollback()
-                tx_rollback("chapter", season_id, "chapter.develop_next",
-                            error=type(e).__name__)
+                tx_rollback("chapter", season_id, "chapter.develop_next", error=type(e).__name__)
                 raise ConflictError(
                     "Otro capítulo de esta temporada se está desarrollando "
                     "ahora mismo; reintenta en unos instantes."
                 ) from e
             except Exception as e:
                 await self.db.rollback()
-                tx_rollback("chapter", season_id, "chapter.develop_next",
-                            error=type(e).__name__)
+                tx_rollback("chapter", season_id, "chapter.develop_next", error=type(e).__name__)
                 raise
-            op.add(chapter_id=chapter.id, number=chapter.number,
-                   status=chapter.narrative_status, proposals=len(proposals))
+            op.add(
+                chapter_id=chapter.id,
+                number=chapter.number,
+                status=chapter.narrative_status,
+                proposals=len(proposals),
+            )
             return ChapterDevelopmentResult(chapter=chapter, proposals=proposals)
 
     async def approve_narrative(

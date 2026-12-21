@@ -103,22 +103,22 @@ class SeriesService:
         out: list[Character | Location] = []
         for item in items:
             if kind == "character":
-                obj: Character | Location = Character(
+                obj: Character | Location = await self.character_repo.create(
                     series_id=series_id,
                     name=item.name,
                     description=item.description,
                     appearance_prompt=item.appearance_prompt,
                 )
             else:
-                obj = Location(
+                obj = await self.location_repo.create(
                     series_id=series_id,
                     name=item.name,
                     description=item.description,
                     visual_prompt=item.visual_prompt,
                 )
-            self.db.add(obj)
+
             out.append(obj)
-        await self.db.flush()
+
         return out
 
     def _build_definition_prompt(self, brief: str | None, hints: dict | None) -> str:

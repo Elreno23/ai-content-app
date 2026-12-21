@@ -8,6 +8,7 @@ regeneración adaptada al contenido aprobado.
 import app.dependencies as deps
 from app.main import app
 from app.schemas.parsers.planning_parser import SeasonPlanOutput
+from tests.test_pl_a1 import VALID_PROPOSAL
 
 
 VALID_ARC = {
@@ -95,7 +96,10 @@ def _plan_provider():
 
 
 def _seed_series_season(tc):
-    sid = tc.post("/series", json={"name": "S"}).json()["id"]
+    """Crea serie vía /series/define (DEC-049, sin LLM) y una temporada."""
+    r = tc.post("/series/define", json={"definition": VALID_PROPOSAL})
+    assert r.status_code == 201, r.text
+    sid = r.json()["series"]["id"]
     return sid, tc.post(f"/series/{sid}/seasons", json={}).json()["id"]
 
 
