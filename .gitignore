@@ -55,3 +55,8 @@ alembic/versions/__pycache__/
 
 # Outputs de generación visual (no versionados)
 backend/generated/
+
+# Runtime de OpenCode (artefactos, no configuración)
+.opencode/node_modules/
+.opencode/package.json
+.opencode/package-lock.json
