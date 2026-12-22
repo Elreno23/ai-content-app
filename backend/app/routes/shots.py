@@ -48,8 +48,12 @@ async def create_shot(
 
 
 @beats_router.get("/{beat_id}/shots", response_model=list[ShotOut])
-async def list_shots(beat_id: int, repo: ShotRepository = Depends(_shot_repo)) -> list[ShotOut]:
-    if await repo.get(beat_id) is None:
+async def list_shots(
+    beat_id: int,
+    beat_repo: BeatRepository = Depends(_beat_repo),
+    repo: ShotRepository = Depends(_shot_repo),
+) -> list[ShotOut]:
+    if await beat_repo.get(beat_id) is None:
         raise NotFoundError(f"El beat {beat_id} no existe.")
     return await repo.list_by_beat(beat_id)
 
