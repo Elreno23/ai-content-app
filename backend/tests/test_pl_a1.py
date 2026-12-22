@@ -135,9 +135,7 @@ def test_series_fully_immutable(client):
     sid = tc.post("/series/define", json={"definition": VALID_PROPOSAL}).json()["series"]["id"]
     r = tc.patch(f"/series/{sid}", json={"bible": {"tone": "otro"}})
     assert r.status_code == 405
-    r = tc.patch(
-        f"/series/{sid}", json={"name": "Retitulada", "max_chapters_per_season": 12}
-    )
+    r = tc.patch(f"/series/{sid}", json={"name": "Retitulada", "max_chapters_per_season": 12})
     assert r.status_code == 405
     # la serie queda intacta (nombre override + biblia write-once del proposal)
     s = tc.get(f"/series/{sid}").json()

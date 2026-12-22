@@ -33,7 +33,8 @@ class Out(BaseModel):
 
 # --- Series ---
 
-class SeriesOut(Out): 
+
+class SeriesOut(Out):
     id: int
     name: str
     bible: dict | None
@@ -295,7 +296,6 @@ class ApproveOutcome(BaseModel):
 
 
 __all__ = [
-  
     "SeriesOut",
     "SeriesHintsIn",
     "SeriesGenerateIn",
