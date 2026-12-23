@@ -1544,3 +1544,39 @@ existían); 2 tests nuevos (`test_develop_next_rejects_chapter_limit`,
 capítulos); suite 158/158. R1.2 pasa a [EXISTE]; OPEN-02 cerrada. Los
 endpoints no cambian (422 ya mapeado); el frontend debe tratar el 422 de
 develop-next como "temporada completa" leyendo el `detail`.
+
+
+---
+
+## DEC-059 Supresión de la cadena de excepciones en las validaciones del provider (R4.10) [APROBADA — decisión del usuario, implementada]
+
+**Hallazgo.** Los tests `caplog` del Bloque 1 destaparon un segundo vector de
+fuga que la auditoría no había identificado: además de los `logger.error` con
+JSON crudo (eliminados), `log_op` registra `llm.call.error` con
+`exc_info=True` (`core/logging.py:172`); al formatear el record, la traceback
+renderiza la cadena completa de excepciones, incluida la
+`pydantic.ValidationError` original, cuyo mensaje lleva `input_value=` con la
+salida cruda del LLM. El vector alcanzaba también a producción (JSONFormatter).
+
+**Decisión.** En los 3 puntos de validación fallida del provider
+(chapter/series/season), el error se lanza con `raise LLMResponseError(...)
+from None`: se suprime la cadena que contiene la salida cruda.
+
+**Diagnóstico preservado.** El evento estructurado `llm.validation_failed`
+(ERROR: `call`, `output_chars`, `locs`, `types`) y el atributo interno
+`raw_detail` (nunca en HTTP ni en logs, ya verificado) cubren el diagnóstico;
+el mensaje de la excepción es genérico.
+
+**Alternativas descartadas.** Mantener `from e` (fuga por traceback
+formateada); suprimir `exc_info=True` en `log_op` (perdería trazas de TODAS
+las operaciones); filtrar la cadena en el formatter (complejidad sin
+justificar).
+
+**Consecuencias.** Los tracebacks de esos 3 fallos ya no muestran la
+`ValidationError` (el diagnóstico vive en el evento y en `raw_detail`); los
+tests asertan el marcador ausente en mensaje, extras y `caplog.text`; suite
+165/165; la deuda de logs crudos (DEC-041) queda cerrada y fuera de
+`ROADMAP.md`.
+
+**Trazabilidad.** Bloque 1 (R4.10 + cobertura + guard), detectado por el
+propio test parametrizado.

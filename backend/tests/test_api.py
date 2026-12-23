@@ -400,6 +400,9 @@ def test_destructive_deletes_protected_409(client):
     r = tc.delete(f"/chapters/{cid}")
     assert r.status_code == 409
 
+    # capítulo inexistente -> 404 (antes de la puerta de integridad)
+    assert tc.delete("/chapters/999999").status_code == 404
+
     # serie vacía (sin contenido) sí es eliminable
     sid2 = _define_series(tc, name="Vacia")
     assert tc.delete(f"/series/{sid2}").status_code == 204

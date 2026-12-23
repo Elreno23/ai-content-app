@@ -397,6 +397,102 @@ def test_approve_requires_done(fresh):
     run(body())
 
 
+def _completed_history(prompt_id: str) -> dict:
+    return {
+        "status": {"status_str": "success", "completed": True},
+        "outputs": {
+            "87": {
+                "images": [
+                    {
+                        "filename": "out.png",
+                        "subfolder": "",
+                        "type": "temp",
+                    }
+                ]
+            }
+        },
+    }
+
+
+def test_reject_done_generation_persists_rejected(fresh):
+    """R4.4: done -> rejected es una transición válida y se persiste."""
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            shot_id, _ = await _seed_approved_chapter_with_shot(session)
+            visual = VisualService(session, LlmImagePromptProvider(), FakeBridge())
+            gen_id = (await visual.dispatch_shot(shot_id)).generation.id
+            prompt_id = (await GenerationRepository(session).get(gen_id)).prompt_id
+        fake_bridge = FakeBridge()
+        fake_bridge.history_results[prompt_id] = _completed_history(prompt_id)
+        async with make_session_maker(fresh)() as session:
+            gen_service = GenerationService(session, fake_bridge)
+            await gen_service.poll_generation(gen_id)
+            await gen_service.reject_generation(gen_id)
+        # estado PERSISTIDO en BD, no solo el retorno del método
+        async with make_session_maker(fresh)() as session:
+            gen = await GenerationRepository(session).get(gen_id)
+            assert gen.status == "rejected"
+            assert gen.finished_at is not None  # lo fijó el poll, no el reject
+
+    run(body())
+
+
+def test_reject_then_redispatch_full_lifecycle(fresh):
+    """Tras un reject, el re-despacho crea un intento nuevo (R4.2): attempt 2
+    se polla a done, se aprueba y cierra visual_complete; el intento 1
+    rechazado queda intocado (el poll del intento 2 no lo modifica)."""
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            shot_id, chapter_id = await _seed_approved_chapter_with_shot(session)
+            visual = VisualService(session, LlmImagePromptProvider(), FakeBridge())
+            gen1_id = (await visual.dispatch_shot(shot_id)).generation.id
+            prompt_id = (await GenerationRepository(session).get(gen1_id)).prompt_id
+        fake_bridge = FakeBridge()
+        fake_bridge.history_results[prompt_id] = _completed_history(prompt_id)
+        async with make_session_maker(fresh)() as session:
+            svc = GenerationService(session, fake_bridge)
+            await svc.poll_generation(gen1_id)
+            await svc.reject_generation(gen1_id)
+
+        # redispatch del mismo shot: intento 2, sin tocar el intento 1
+        async with make_session_maker(fresh)() as session:
+            visual = VisualService(session, LlmImagePromptProvider(), FakeBridge())
+            gen2_id = (await visual.dispatch_shot(shot_id)).generation.id
+        async with make_session_maker(fresh)() as session:
+            repo = GenerationRepository(session)
+            gen1, gen2 = await repo.get(gen1_id), await repo.get(gen2_id)
+            assert gen1.attempt_number == 1 and gen1.status == "rejected"
+            assert gen2.attempt_number == 2 and gen2.status == "queued"
+
+        # poll del intento 2 -> done en BD
+        async with make_session_maker(fresh)() as session:
+            svc = GenerationService(session, fake_bridge)
+            done = await svc.poll_generation(gen2_id)
+            assert done.status == "done"
+
+        # el polling del intento 1 (rejected) es no-op: no modifica nada
+        async with make_session_maker(fresh)() as session:
+            svc = GenerationService(session, fake_bridge)
+            noop = await svc.poll_generation(gen1_id)
+            assert noop.status == "rejected"
+
+        # aprobar el intento 2 -> approved + visual_complete
+        async with make_session_maker(fresh)() as session:
+            svc = GenerationService(session, fake_bridge)
+            await svc.approve_generation(gen2_id)
+
+        # estados finales persistidos en BD
+        async with make_session_maker(fresh)() as session:
+            repo = GenerationRepository(session)
+            gen1, gen2 = await repo.get(gen1_id), await repo.get(gen2_id)
+            assert gen1.status == "rejected"
+            assert gen2.status == "approved" and gen2.outputs is not None
+            chapter = await session.get(Chapter, chapter_id)
+            assert chapter.visual_status == "visual_complete"
+
+    run(body())
+
+
 def test_attempt_numbers_never_repeat(fresh):
     async def body():
         async with make_session_maker(fresh)() as session:

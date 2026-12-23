@@ -11,20 +11,24 @@
 
 ---
 
-## 1. Fases aprobadas pendientes [APROBADO-PENDIENTE]
+## 1. Orden de ejecución vigente [APROBADO-PENDIENTE]
 
-| # | Fase | Alcance | Fuente |
+Secuencia acordada por el usuario (auditoría previa al Bloque 1):
+
+| # | Pendiente | Alcance | Fuente |
 |---|---|---|---|
 | 1 | **SPEC §8.2-D — Integración pulida** | Pulir posición del capítulo en el arco (gancho de escena final) en `build_next_chapter_context` / prompt de desarrollo; sin duplicar responsabilidades de `ContextBuilder` ni `ChapterService` | `SPEC.md` §8.2-D |
-| 2 | **SPEC §8.2-F — Revisión e integración de la API** | Comprobar coherencia servicios↔schemas↔repositorios↔endpoints tras PL-A1/B1/D1/E1; orientar la API a los flujos del producto (operaciones que coordinen servicios internamente) | `SPEC.md` §8.2-F |
+| 2 | **R6.2 — Coherencia semántica con el estado del mundo** | La taxonomía de tipos está resuelta (convención abierta VERBO_OBJETO, DEC-025); queda validar coherencia semántica de propuestas contra el estado del mundo, sin enum cerrado | `RULES.md` R6.2, `DEC-025` |
 | 3 | **SPEC §8.3 — Worker de ComfyUI + polling automático** | Hoy `poll_generation` es llamada explícita (`POST /generations/{id}/poll`); automatizar el sondeo y el paso queued→rendering→done, con recuperación ante fallos | `SPEC.md` §8.3, `RULES.md` R4.9, `DEC-037/042` (`poll_interval_seconds` sin consumidor) |
+| 4 | **SPEC §8.2-F — Revisión e integración de la API [APLAZADA]** | Se mantiene en el plan sin eliminar: comprobar coherencia servicios↔schemas↔repositorios↔endpoints tras PL-A1/B1/D1/E1; orientar la API a los flujos del producto (operaciones que coordinen servicios internamente). Resecuenciada tras el worker por orden del usuario, sin fecha | `SPEC.md` §8.2-F |
 
-## 2. Reglas aprobadas sin implementar [APROBADO-PENDIENTE]
+## 2. Otras reglas aprobadas sin implementar [APROBADO-PENDIENTE]
 
 | # | Regla | Qué falta | Fuente |
 |---|---|---|---|
-| 1 | **R6.2 — Coherencia semántica con el estado del mundo** | La taxonomía de tipos está resuelta (convención abierta VERBO_OBJETO, DEC-025); queda validar coherencia semántica de propuestas contra el estado del mundo, sin enum cerrado | `RULES.md` R6.2, `DEC-025` |
-| 2 | **R5.3 — Registro del contexto ensamblado** | Ni el prompt ni el contexto se registran ni persisten hoy (verificado en `chapter_service.py`: `log_op` solo registra ids/estados). Registrar el contexto exige mecanismo fuera de los logs (R4.10 prohíbe prompts en logs): persistencia acotada por capítulo, pendiente de diseño | `RULES.md` R5.3 vs R4.10 |
+| 1 | **R5.3 — Registro del contexto ensamblado** | Ni el prompt ni el contexto se registran ni persisten hoy (verificado en `chapter_service.py`: `log_op` solo registra ids/estados). Registrar el contexto exige mecanismo fuera de los logs (R4.10 prohíbe prompts en logs): persistencia acotada por capítulo, pendiente de diseño | `RULES.md` R5.3 vs R4.10 |
+
+(R6.2 vive ahora en la secuencia del §1, punto 2.)
 
 ## 3. Decisiones abiertas [PENDIENTE DE DECISIÓN]
 
@@ -40,17 +44,13 @@
 |---|---|---|
 | 1 | PNG huérfanos en `backend/generated/` al borrar filas de `generations` | `DEC-054` |
 | 2 | `poll_interval_seconds` en Settings sin consumidor (llegará con el worker) | `DEC-042`, `config.py:52` |
-| 3 | Logs crudos (`logger.error`) sin unificar a `log_op` en el provider | `DEC-041` (deuda menor declarada) |
-| 4 | Política de reintento ante colisión de `next_number` no definida (hoy: 409 con mensaje de reintento, DEC-055; la política formal está por decidir) | Log de decisiones §10 (H3.1) |
-| 5 | Guard `DELETE /chapters/{id}` con rama inalcanzable tras el `raise` (la rama `planned` ya no ocurre con el flujo atómico; la condición se conserva a prueba de futuro) | `DEC-055`, `routes/chapters.py:67-87` |
-| 6 | Carpeta raíz `schemas/` vacía (residuo de la reorganización documental) | Inventario Fase 1 |
+| 3 | Política de reintento ante colisión de `next_number` no definida (hoy: 409 con mensaje de reintento, DEC-055; la política formal está por decidir) | Log de decisiones §10 (H3.1) |
+| 4 | Carpeta raíz `schemas/` vacía (residuo de la reorganización documental) | Inventario Fase 1 |
 
 ## 5. Cobertura sin pruebas (gaps detectados)
 
 | Área | Gap |
 |---|---|
-| `reject_generation` → re-dispatch del mismo shot | Caso `rejected` → nuevo intento no probado (`test_h3_4_production.py`) |
-| `approve_season_plan` edge cases | Arco inválido (422), temporada inexistente (404) sin tests específicos |
 | R6.2-semántica, R5.3, OPEN-03, worker | Sin tests por no estar implementados |
 
 ---

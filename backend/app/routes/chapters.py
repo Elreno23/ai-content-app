@@ -66,25 +66,24 @@ async def get_chapter(chapter_id: int, db: AsyncSession = Depends(get_db)) -> Ch
 
 @chapters_router.delete("/{chapter_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_chapter(chapter_id: int, db: AsyncSession = Depends(get_db)) -> None:
+    """Los capítulos existentes no se eliminan (integridad histórica).
+
+    DEC-054: lo desarrollado/aprobado tiene escenas, beats y generaciones que
+    la cascada destruiría. DEC-055: con el flujo atómico no persisten
+    'planned', así que TODO capítulo existente es intocable (409 incondicional
+    para existentes; 404 solo si no existe). Sin eliminación ni regeneración.
+    """
     repo = ChapterRepository(db)
     chapter = await repo.get(chapter_id)
     if chapter is None:
         raise NotFoundError(f"El capítulo {chapter_id} no existe.")
-    # Protección de integridad histórica (DEC-054): solo los 'planned' son
-    # eliminables (residuos de develop fallido); lo desarrollado/aprobado
-    # tiene escenas, beats y generaciones que no deben desaparecer.
-    # Con el flujo atómico (DEC-055) no persisten 'planned': todo capítulo
-    # existente tiene contenido desarrollado y es intocable.
     raise HTTPException(
         status_code=status.HTTP_409_CONFLICT,
         detail=(
             f"El capítulo {chapter_id} está '{chapter.narrative_status}' "
-            "y no puede eliminarse (integridad histórica)."
+            "y no puede eliminarse (integridad histórica, DEC-054/055)."
         ),
     )
-    if not await repo.delete(chapter_id):
-        raise NotFoundError(f"El capítulo {chapter_id} no existe.")
-    await db.commit()
 
 
 # --- Flujo narrativo (largo: petición abierta mientras llama al LLM) ---

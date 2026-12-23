@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 
 import httpx
 import pytest
@@ -136,6 +137,71 @@ def test_chapter_structure_connect_error_raises_connection_error(monkeypatch):
     provider = mock_client(monkeypatch, handler)
     with pytest.raises(LLMConnectionError):
         run(provider.generate_chapter_structure("p"))
+
+
+MARKER_RAW_LLM = "SECRETO_RAW_LLM_E1"
+
+_BROKEN_PAYLOADS = {
+    "generate_chapter_structure": {
+        "chapter": {
+            "title": None,
+            "summary": f"{MARKER_RAW_LLM} resumen del capitulo de prueba.",
+            "scenes": [],
+        }
+    },
+    "generate_series_definition": {
+        "series_definition": {
+            "title": "T",
+            "premise": MARKER_RAW_LLM,
+            "genre": "drama",
+            "tone": "tenso y realista",
+            "universe": "Universo de prueba para la validacion del schema.",
+            "central_conflict": "Conflicto central de prueba de la validacion.",
+            "narrative_direction": "Direccion narrativa de prueba de la validacion.",
+            "endgame": "Desenlace global de prueba para la validacion.",
+            "main_characters": [],
+            "main_locations": [],
+        }
+    },
+    "generate_season_plan": {
+        "season_plan": {"arc": {"premise": f"{MARKER_RAW_LLM} de la temporada."}}
+    },
+}
+
+_CALLS = {
+    "generate_chapter_structure": "chapter_structure",
+    "generate_series_definition": "series_definition",
+    "generate_season_plan": "season_plan",
+}
+
+
+@pytest.mark.parametrize("method", list(_BROKEN_PAYLOADS))
+def test_validation_failure_logs_structured_event_without_raw_content(
+    monkeypatch, caplog, method
+):
+    """R4.10: el fallo de validación registra un evento estructurado
+    (tamaño + rutas/reglas de error) y NUNCA el JSON crudo del LLM."""
+    raw = json.dumps(_BROKEN_PAYLOADS[method])
+
+    def handler(request):
+        return httpx.Response(200, json={"message": {"content": raw}})
+
+    provider = mock_client(monkeypatch, handler)
+    caplog.set_level(logging.DEBUG, logger="app.ops")
+    with pytest.raises(LLMResponseError):
+        run(getattr(provider, method)("prompt de prueba"))
+
+    records = [r for r in caplog.records if r.name == "app.ops"]
+    event = [r for r in records if r.getMessage() == "llm.validation_failed"]
+    assert len(event) == 1
+    assert event[0].output_chars == len(raw)
+    assert event[0].locs and event[0].types
+    # el contenido crudo no aparece en ningún record (mensaje, extras ni
+    # traceback formateado — la cadena de la excepción está suprimida)
+    for record in records:
+        assert MARKER_RAW_LLM not in record.getMessage()
+        assert MARKER_RAW_LLM not in repr(record.__dict__)
+    assert MARKER_RAW_LLM not in caplog.text
 
 
 def test_error_hierarchy():

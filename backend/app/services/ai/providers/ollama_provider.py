@@ -4,7 +4,7 @@ import logging
 import httpx
 from pydantic import ValidationError
 
-from app.core.logging import log_op
+from app.core.logging import log_event, log_op
 from app.core.exceptions import (
     LLMConnectionError,
     LLMResponseError,
@@ -119,12 +119,20 @@ class OllamaProvider(BaseAIProvider):
                 output = ChapterOutput.model_validate_json(raw_json)
                 return output.chapter
             except ValidationError as e:
-                logger.error("Pydantic falló al validar el capítulo del LLM: %s", e)
-                logger.error("Texto crudo del LLM: %s", raw_json)
+                # R4.10: sin contenido crudo del LLM en los logs; diagnóstico
+                # estructural (tamaño de la salida + rutas/reglas de error).
+                log_event(
+                    "llm.validation_failed",
+                    level=logging.ERROR,
+                    call="chapter_structure",
+                    output_chars=len(raw_json),
+                    locs=[[str(part) for part in err["loc"]] for err in e.errors()],
+                    types=[err["type"] for err in e.errors()],
+                )
                 raise LLMResponseError(
                     "El LLM produjo un capítulo que no cumple CHAPTER_SCHEMA",
                     raw_detail=raw_json,
-                ) from e
+                ) from None  # R4.10: la cadena incluiría ValidationError con input_value (salida cruda)
 
     async def generate_rolling_summary(self, prompt: str) -> str:
         with log_op(
@@ -300,12 +308,18 @@ class OllamaProvider(BaseAIProvider):
                 output = SeriesDefinitionOutput.model_validate_json(raw_json)
                 return output.series_definition
             except ValidationError as e:
-                logger.error("Pydantic falló al validar la definición de serie del LLM: %s", e)
-                logger.error("Texto crudo del LLM: %s", raw_json)
+                log_event(
+                    "llm.validation_failed",
+                    level=logging.ERROR,
+                    call="series_definition",
+                    output_chars=len(raw_json),
+                    locs=[[str(part) for part in err["loc"]] for err in e.errors()],
+                    types=[err["type"] for err in e.errors()],
+                )
                 raise LLMResponseError(
                     "El LLM produjo una definición que no cumple SERIES_DEFINITION_SCHEMA",
                     raw_detail=raw_json,
-                ) from e
+                ) from None  # R4.10: la cadena incluiría ValidationError con input_value (salida cruda)
 
     async def generate_season_plan(self, prompt: str) -> SeasonPlanStructure:
         """Genera la propuesta de ARCO de temporada (PL-B1).
@@ -364,12 +378,18 @@ class OllamaProvider(BaseAIProvider):
                 output = SeasonPlanOutput.model_validate_json(raw_json)
                 return output.season_plan
             except ValidationError as e:
-                logger.error("Pydantic falló al validar el arco de temporada del LLM: %s", e)
-                logger.error("Texto crudo del LLM: %s", raw_json)
+                log_event(
+                    "llm.validation_failed",
+                    level=logging.ERROR,
+                    call="season_plan",
+                    output_chars=len(raw_json),
+                    locs=[[str(part) for part in err["loc"]] for err in e.errors()],
+                    types=[err["type"] for err in e.errors()],
+                )
                 raise LLMResponseError(
                     "El LLM produjo un arco que no cumple PLANNING_SCHEMA",
                     raw_detail=raw_json,
-                ) from e
+                ) from None  # R4.10: la cadena incluiría ValidationError con input_value (salida cruda)
 
     def _image_prompt_instruction(
         self, beat_text: str, visual_context: dict, token_limit: int | None

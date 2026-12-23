@@ -36,10 +36,7 @@ class ContextBuilder:
         """
         series = await self.db.get(Series, season.series_id)
         next_number = await self.chapter_repo.next_number(season.id)
-        previous_rows = await self.db.scalars(
-            select(Chapter).where(Chapter.season_id == season.id).order_by(Chapter.number)
-        )
-        previous_all = previous_rows.all()
+        previous_all = await self.chapter_repo.list_by_season(season.id)
         previous = [
             {
                 "number": ch.number,

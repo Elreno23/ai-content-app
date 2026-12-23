@@ -143,6 +143,46 @@ def test_season_plan_approve_persists_arc(client):
     assert tc.get(f"/seasons/{seid}/plan").json()["arc"]["climax"].startswith("La agente")
 
 
+def test_season_plan_endpoints_404_on_missing_season(client):
+    """plan/generate y plan/approve con temporada inexistente -> 404."""
+    tc, _, _ = client
+    _plan_provider()
+    assert tc.post("/seasons/999999/plan/generate", json={}).status_code == 404
+    r = tc.post("/seasons/999999/plan/approve", json={"plan": {"arc": VALID_ARC}})
+    assert r.status_code == 404
+
+
+def test_season_plan_approve_rejects_extra_and_missing_fields(client):
+    """Revalidación estructural (extra=forbid): campo adicional -> 422;
+    obligatorio ausente -> 422. El arco vigente queda intacto en ambos."""
+    tc, _, _ = client
+    _plan_provider()
+    sid, seid = _seed_series_season(tc)
+    proposal = tc.post(f"/seasons/{seid}/plan/generate", json={}).json()
+    assert tc.post(f"/seasons/{seid}/plan/approve", json={"plan": proposal}).status_code == 200
+
+    # campo adicional dentro del arco (ArcStructure extra=forbid)
+    extra = {"plan": {"arc": {**VALID_ARC, "epilogo": "campo no previsto por el contrato"}}}
+    r = tc.post(f"/seasons/{seid}/plan/approve", json=extra)
+    assert r.status_code == 422, r.text
+
+    # campo obligatorio ausente (sin climax)
+    missing = {
+        "plan": {
+            "arc": {
+                "premise": VALID_ARC["premise"],
+                "resolution": VALID_ARC["resolution"],
+            }
+        }
+    }
+    r = tc.post(f"/seasons/{seid}/plan/approve", json=missing)
+    assert r.status_code == 422, r.text
+
+    # el arco aprobado permanece intacto tras ambos rechazos
+    arc = tc.get(f"/seasons/{seid}/plan").json()["arc"]
+    assert arc["climax"].startswith("La agente")
+
+
 def test_develop_door_requires_approved_arc(client):
     """Puerta OPEN-09/R1.6: sin arco aprobado, develop rechaza (422)."""
     tc, _, _ = client
