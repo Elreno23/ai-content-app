@@ -22,9 +22,13 @@ dinámico de cada capítulo (ChapterService.develop_next_chapter). Los capítulo
 nacen por desarrollo dinámico: **no existe creación manual de capítulos**
 (DEC-054/055).
 
-R1.2 — [OBJETIVO] El límite de capítulos por temporada es **configurable por
-serie**: valor por defecto 20 cuando `max_chapters_per_season` es null
-(DEC-045; implementación en PL-B1).
+R1.2 — [EXISTE, DEC-058] El límite de capítulos por temporada es **configurable
+por serie**: valor por defecto 20 cuando `max_chapters_per_season` es null
+(DEC-045). Se aplica en `ChapterService.develop_next_chapter` ANTES de llamar
+al LLM: `next_number` > límite → `NarrativeStateError` (422) con mensaje que
+sugiere crear una temporada nueva (la serie es inmutable, DEC-051, así que el
+valor por serie no se puede ampliar después). Registrado en logs vía
+`op.add(chapter_limit=...)`.
 
 R1.3 — Las definiciones de serie y las planificaciones de temporada **NO se
 versionan ni persisten como propuestas** (DEC-049/050/053): propuesta

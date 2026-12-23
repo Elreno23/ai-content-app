@@ -142,6 +142,7 @@ Ollama + render en ComfyUI): ver `history/M4_production_plan.md`.
 | Endpoints HTTP de negocio (CRUD + flujo narrativo + flujo visual) | [EXISTE] |
 | Definición de serie por LLM: propuesta stateless + aprobación creadora (PL-A1 rediseñado, DEC-049) | [EXISTE] |
 | Planificación de temporada = arco (SeasonService, puerta del desarrollo) | [EXISTE] |
+| Límite de capítulos por temporada (R1.2/DEC-058: default 20, check en develop-next) | [EXISTE] |
 | **Fase prioritaria restante (D integración pulida, F revisión API — ver §8.2)** | **[APROBADO-PENDIENTE]** |
 | Worker ComfyUI + polling automático (secuenciado tras §8.2; el poll sigue siendo llamada explícita) | [APROBADO-PENDIENTE] |
 | Consistencia visual de personajes (referencias de imagen/LoRA) | [PROPUESTA] — OPEN-04 |

@@ -23,6 +23,7 @@ from app.core.logging import (
     tx_rollback,
 )
 from app.models.character import Character
+from app.models.series import Series
 from app.repositories.beat_repository import BeatRepository
 from app.repositories.character_repository import CharacterRepository
 from app.repositories.chapter_repository import ChapterRepository
@@ -42,6 +43,11 @@ from app.schemas.parsers.chapter_parser import EventProposal
 from app.services.narrative.world_state_service import WorldStateService
 
 logger = logging.getLogger(__name__)
+
+# R1.2 (DEC-045/OPEN-02): límite de capítulos por temporada configurable por
+# serie; 20 es el default cuando max_chapters_per_season es null. La serie es
+# inmutable (DEC-051), así que este default no es configurable por entorno.
+DEFAULT_MAX_CHAPTERS_PER_SEASON = 20
 
 if TYPE_CHECKING:
     from app.models.chapter import Chapter
@@ -92,7 +98,24 @@ class ChapterService:
                     "(POST /seasons/{id}/plan/approve) antes de desarrollar "
                     "capítulos."
                 )
+            # R1.2 (DEC-058): límite de capítulos por temporada, comprobado
+            # ANTES del LLM para no gastar la llamada si la temporada está
+            # completa. next_number = capítulos existentes + 1.
+            series = await self.db.get(Series, season.series_id)
+            limit = (
+                series.max_chapters_per_season
+                if series.max_chapters_per_season is not None
+                else DEFAULT_MAX_CHAPTERS_PER_SEASON
+            )
             context = await self.context_builder.build_next_chapter_context(season)
+            if context["chapter_number"] > limit:
+                raise NarrativeStateError(
+                    f"La temporada {season.number} de la serie '{series.name}' "
+                    f"alcanzó su límite de {limit} capítulos "
+                    f"({'max_chapters_per_season de la serie' if series.max_chapters_per_season is not None else 'límite por defecto'}). "
+                    "Crea una temporada nueva para continuar la historia."
+                )
+            op.add(chapter_limit=limit)
             prompt = self._build_development_prompt(context)
             structure = await self.provider.generate_chapter_structure(prompt)
             try:

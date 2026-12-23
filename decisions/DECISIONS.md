@@ -1505,3 +1505,42 @@ endpoint de despacho y los estados no cambian; los tests de inyección se
 actualizan al nuevo workflow (incluido un test de workflow legacy con
 negative para conservar el soporte de `WorkflowConfig` no-FLUX); DEC-056
 (remoto RunPod) sigue vigente sobre este mismo bridge.
+
+
+---
+
+## DEC-058 Implementación de R1.2: límite de capítulos por temporada aplicado en develop-next [APROBADA — decisión del usuario (definir el límite en 20), implementada]
+
+**Decisión.** `ChapterService.develop_next_chapter` aplica el límite aprobado
+(DEC-045/OPEN-02, R1.2): `max_chapters_per_season` de la serie, con **default
+20** cuando es null (`DEFAULT_MAX_CHAPTERS_PER_SEASON = 20`, constante de
+módulo — no configurable por entorno porque la serie es inmutable, DEC-051).
+La comprobación es `context["chapter_number"] > limit` (next_number =
+capítulos existentes + 1) y se ejecuta **ANTES de llamar al LLM** para no
+gastar una llamada de minutos en una temporada completa.
+
+**Semántica del rechazo.** `NarrativeStateError` → 422, misma puerta que el
+arco de temporada (es la excepción "estado incompatible con la operación"
+existente; sin excepción nueva — evita abstracción sin valor). Mensaje
+orientado a acción: indica temporada, límite, su origen (por serie o
+default) y sugiere crear una temporada nueva para continuar (única vía:
+serie inmutable). Observabilidad: `op.add(chapter_limit=limit)` en el
+desarrollo que pasa la puerta.
+
+**Motivo de ubicación.** Regla de servicio, no CHECK de BD (DEC-015: el
+límite es evaluable solo con lógica — contar filas — y es regla de negocio
+cambiable). El check vive en el único punto que crea capítulos
+(develop-next, DEC-055).
+
+**Alternativas descartadas.** `ConflictError` (409): la carrera de
+numeración ya usa 409; el límite no es un conflicto transitorio sino una
+puerta de negocio → 422 coherente con el resto de puertas. Check en
+`ContextBuilder`: es solo lectura y no decide puertas. Config en Settings:
+añadiría una vía de mutación que contradice la inmutabilidad de la serie.
+
+**Consecuencias.** Sin migraciones (la columna y su CHECK de positividad ya
+existían); 2 tests nuevos (`test_develop_next_rejects_chapter_limit`,
+`test_develop_next_rejects_default_limit_of_20` con seeds repo-level de 20
+capítulos); suite 158/158. R1.2 pasa a [EXISTE]; OPEN-02 cerrada. Los
+endpoints no cambian (422 ya mapeado); el frontend debe tratar el 422 de
+develop-next como "temporada completa" leyendo el `detail`.

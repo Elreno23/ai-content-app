@@ -366,6 +366,63 @@ def test_develop_next_atomic_on_llm_failure(fresh):
     run(body())
 
 
+def test_develop_next_rejects_chapter_limit(fresh):
+    """R1.2/DEC-058: max_chapters_per_season limita develop-next (422)."""
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            series = await SeriesRepository(session).create(
+                "Limitada", max_chapters_per_season=1
+            )
+            season = await SeasonRepository(session).create(series.id, 1)
+            season.arc = {
+                "premise": "Premisa del arco del test de la temporada.",
+                "climax": "Clímax del arco del test de la temporada.",
+                "resolution": "Resolución del arco del test de la temporada.",
+            }
+            await session.commit()
+            season_id = season.id
+        provider = FakeProvider(structure=structure_from_payload())
+        async with make_session_maker(fresh)() as session:
+            service = ChapterService(session, provider)
+            first = await service.develop_next_chapter(season_id)
+            assert first.chapter.number == 1
+        async with make_session_maker(fresh)() as session:
+            service = ChapterService(session, provider)
+            with pytest.raises(NarrativeStateError) as exc:
+                await service.develop_next_chapter(season_id)
+            assert "límite" in str(exc.value)
+
+    run(body())
+
+
+def test_develop_next_rejects_default_limit_of_20(fresh):
+    """R1.2/DEC-045: max_chapters_per_season NULL -> límite por defecto 20."""
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            series = await SeriesRepository(session).create("Default")
+            season = await SeasonRepository(session).create(series.id, 1)
+            season.arc = {
+                "premise": "Premisa del arco del test de la temporada.",
+                "climax": "Clímax del arco del test de la temporada.",
+                "resolution": "Resolución del arco del test de la temporada.",
+            }
+            # seeds repo-level (anclas FK, patrón del módulo): 20 capítulos
+            # existentes => next_number 21 supera el default
+            for number in range(1, 21):
+                await ChapterRepository(session).create(season.id, number)
+            await session.commit()
+            season_id = season.id
+        async with make_session_maker(fresh)() as session:
+            service = ChapterService(
+                session, FakeProvider(structure=structure_from_payload())
+            )
+            with pytest.raises(NarrativeStateError) as exc:
+                await service.develop_next_chapter(season_id)
+            assert "20" in str(exc.value)
+
+    run(body())
+
+
 def test_approve_narrative_full_chapter(fresh):
     async def body():
         async with make_session_maker(fresh)() as session:

@@ -92,15 +92,15 @@ cuando exista un paquete de trabajo aprobado.
 | 14.3 | DEC-037 | Estados de Generation y visual_status | Aprobada |
 | 14.4 | DEC-038 | Coherencia modelo↔migraciones | Implícita |
 
-El siguiente identificador disponible es **DEC-058** (log vigente:
-DEC-001..057).
+El siguiente identificador disponible es **DEC-059** (log vigente:
+DEC-001..058).
 
 ## Decisiones pendientes
 
 | Antiguo | Nuevo | Tema | Estado |
 |---|---|---|---|
 | ~~P4~~ | ~~OPEN-01~~ | Versionado de planificaciones | **RESUELTA (DEC-049/050): sin versionado de propuestas** |
-| ~~P5~~ | ~~OPEN-02~~ | Límite por defecto de capítulos (20) | **APROBADO (DEC-045/051); implementación pendiente (R1.2)** |
+| ~~P5~~ | ~~OPEN-02~~ | Límite por defecto de capítulos (20) | **IMPLEMENTADO (DEC-058: check en develop-next, default 20)** |
 | P6-b | OPEN-03 | Re-apertura de capítulos aprobados | Pendiente |
 | P7 | OPEN-04 | Consistencia visual (niveles con imagen de referencia) | Pendiente |
 | P8 | OPEN-05 | Pipeline de vídeo | Pendiente |

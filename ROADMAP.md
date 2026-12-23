@@ -23,9 +23,8 @@
 
 | # | Regla | Qué falta | Fuente |
 |---|---|---|---|
-| 1 | **R1.2 — Límite de capítulos por temporada** | Check en `ChapterService.develop_next_chapter`: `max_chapters_per_season` de la serie (NULL → default 20, OPEN-02/DEC-045); rechazo controlado al alcanzarlo. La columna existe (CHECK de positividad en BD); el servicio no aplica el límite | `RULES.md` R1.2, `DATA_MODEL.md` §2.1, `DEC-015` (límite = regla de SERVICIO) |
-| 2 | **R6.2 — Coherencia semántica con el estado del mundo** | La taxonomía de tipos está resuelta (convención abierta VERBO_OBJETO, DEC-025); queda validar coherencia semántica de propuestas contra el estado del mundo, sin enum cerrado | `RULES.md` R6.2, `DEC-025` |
-| 3 | **R5.3 — Registro del contexto ensamblado** | Ni el prompt ni el contexto se registran ni persisten hoy (verificado en `chapter_service.py`: `log_op` solo registra ids/estados). Registrar el contexto exige mecanismo fuera de los logs (R4.10 prohíbe prompts en logs): persistencia acotada por capítulo, pendiente de diseño | `RULES.md` R5.3 vs R4.10 |
+| 1 | **R6.2 — Coherencia semántica con el estado del mundo** | La taxonomía de tipos está resuelta (convención abierta VERBO_OBJETO, DEC-025); queda validar coherencia semántica de propuestas contra el estado del mundo, sin enum cerrado | `RULES.md` R6.2, `DEC-025` |
+| 2 | **R5.3 — Registro del contexto ensamblado** | Ni el prompt ni el contexto se registran ni persisten hoy (verificado en `chapter_service.py`: `log_op` solo registra ids/estados). Registrar el contexto exige mecanismo fuera de los logs (R4.10 prohíbe prompts en logs): persistencia acotada por capítulo, pendiente de diseño | `RULES.md` R5.3 vs R4.10 |
 
 ## 3. Decisiones abiertas [PENDIENTE DE DECISIÓN]
 
@@ -52,7 +51,7 @@
 |---|---|
 | `reject_generation` → re-dispatch del mismo shot | Caso `rejected` → nuevo intento no probado (`test_h3_4_production.py`) |
 | `approve_season_plan` edge cases | Arco inválido (422), temporada inexistente (404) sin tests específicos |
-| R1.2, R6.2-semántica, R5.3, OPEN-03, worker | Sin tests por no estar implementados |
+| R6.2-semántica, R5.3, OPEN-03, worker | Sin tests por no estar implementados |
 
 ---
 
