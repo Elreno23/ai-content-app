@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "SERIES_DEFINITION_SCHEMA",
-  "description": "Contrato de salida del LLM para la definición narrativa de una serie (PL-A1). Envoltorio obligatorio: {\"series_definition\": {...}}. El backend valida estructura y semántica; nada se persiste sin aprobación humana (DEC-045).",
+  "description": "Contrato de salida del LLM para la definición narrativa de una serie (PL-A1). Envoltorio obligatorio: {\"series_definition\": {...}}. El backend valida estructura y semántica en la generación y REVALIDA al aprobar; nada se persiste sin aprobación humana (flujo stateless, DEC-049).",
   "type": "object",
   "required": ["series_definition"],
   "additionalProperties": false,

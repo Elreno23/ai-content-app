@@ -18,8 +18,9 @@ realiza antes del desarrollo individual de los capítulos.
 R1.1 — La planificación de temporada es **exclusivamente su arco narrativo**
 (DEC-053): premise/climax/resolution en `seasons.arc`. NO hay lista anticipada
 de capítulos: los títulos y números los decide el LLM en el desarrollo
-dinámico de cada capítulo (ChapterService.develop_next_chapter). El CRUD
-manual de capítulos se conserva.
+dinámico de cada capítulo (ChapterService.develop_next_chapter). Los capítulos
+nacen por desarrollo dinámico: **no existe creación manual de capítulos**
+(DEC-054/055).
 
 R1.2 — [OBJETIVO] El límite de capítulos por temporada es **configurable por
 serie**: valor por defecto 20 cuando `max_chapters_per_season` es null
@@ -101,13 +102,12 @@ cambio narrativo exige redesarrollar el capítulo entero mientras no se aprueben
 variantes parciales). La re-apertura manual (`narrative_approved → drafting`) queda
 **pendiente** (P6-b).
 
-- Contraste con el estado actual [EXISTE]: hoy no hay estados de ciclo de vida.
-  `ScriptService.generate_script` es una única **operación de aplicación** que, en la
-  misma llamada HTTP, coordina la generación narrativa (LLM + persistencia) y el envío
-  audiovisual a ComfyUI: eso es finalización narrativa y audiovisual acopladas a nivel
-  de orquestación de servicio — exactamente lo que R2.1 prohíbe. (No se afirma nada
-  sobre transacciones de base de datos compartidas; el acoplamiento es de coordinación,
-  no de transacción.)
+- Estado [EXISTE]: ambos ejes son columnas CHECK de `chapters` (migración
+  0003) y la puerta visual es `narrative_approved` (DEC-017). El valor
+  `drafting` queda reservado para la futura re-apertura (OPEN-03): el flujo
+  actual no lo asigna nunca — un capítulo nace `planned` dentro de la
+  transacción de desarrollo y avanza a `narrative_complete` en el mismo
+  commit (DEC-055).
 
 ## 3. Regla: estructura narrativa
 
@@ -149,9 +149,11 @@ R4.5 — Salidas: **inicialmente imágenes**. La estructura reserva espacio para
 (tipo de output `image | video`); el pipeline de vídeo **[PENDIENTE]** (no aprobado
 como implementación, solo como capacidad futura).
 
-R4.6 — Los archivos generados se persisten fuera del área `temp/` de ComfyUI con
-referencia (ruta + tipo) en el registro del intento. [EXISTE] como problema conocido:
-hoy los outputs viven en `temp/` y se pierden.
+R4.6 — [EXISTE] Los archivos generados se persisten fuera del área `temp/` de
+ComfyUI: el poll descarga los outputs a `backend/generated/` (gitignored) y
+guarda la referencia (ruta + tipo + bytes) en `outputs` JSONB del intento
+(DEC-037). Limitación conocida: borrar filas de `generations` deja PNG
+huérfanos en disco (registrada en DEC-054).
 
 R4.7 — Los fallos de generación se registran en el intento (`failed` + detalle), nunca
 como ausencia de registro. [EXISTE] el contrato de errores tipados
@@ -186,7 +188,10 @@ rodante, snapshot del último capítulo, fichas de los personajes del capítulo)
 la BD cruda ni de historiales sin acotar.
 
 R5.3 — El contexto ensamblado se **registra** junto a la llamada que lo consumió, para
-auditar qué "sabía" el modelo. [EXISTE] parcialmente: el prompt actual no se persiste.
+auditar qué "sabía" el modelo. [PENDIENTE]: hoy ni el prompt ni el contexto se
+registran ni persisten — la política R4.10 prohíbe volcarlos a los logs.
+Registrar el contexto para auditoría exige un mecanismo fuera de los logs
+(p. ej., persistencia acotada por capítulo), pendiente de decisión.
 
 R5.4 — El tamaño del contexto debe ser aproximadamente **constante** respecto al número
 de capítulos (gracias al resumen rodante; ver `STATE_MODEL.md`).
@@ -202,8 +207,9 @@ approve_narrative (el estado oficial no se anticipa).
 
 R6.2 — La validación tiene dos niveles: **estructural** (schema: campos, tipos,
 longitudes — `chapter.schema.json` [EXISTE]) y **semántica de dominio**
-(referencias existentes [EXISTE]; coherencia con el estado del mundo, taxonomía
-de tipos [PENDIENTE]).
+(referencias existentes [EXISTE]; taxonomía de tipos: convención abierta
+VERBO_OBJETO sin enum cerrado [EXISTE, DEC-025]; coherencia semántica con el
+estado del mundo [PENDIENTE]).
 
 R6.3 — Propuesta con referencias inexistentes: se descarta con un log simple y el
 proceso continúa con las válidas [EXISTE, DEC-052] — sin registros persistentes de
@@ -213,13 +219,15 @@ rechazadas ni estructuras de informe (sustituye la conservación con estado y mo
 
 **[OBJETIVO]** (principio vigente [EXISTE])
 
-R7.1 — Los seis servicios (`PlanningService`, `ChapterService`, `ContextBuilder`,
+R7.1 — Los seis servicios (`SeasonService`, `ChapterService`, `ContextBuilder`,
 `WorldStateService`, `VisualService`, `GenerationService`) no importan FastAPI. Las
 rutas son adaptadores finos.
 
 R7.2 — Los proveedores externos (Ollama, ComfyUI) mantienen sus contratos actuales
-[EXISTE]: `generate_script -> LlmResponse | raise LLMProviderError` y
-`submit_prompt -> prompt_id | raise ComfyUIBridgeError`.
+[EXISTE]: `generate_chapter_structure` / `generate_rolling_summary` /
+`generate_image_prompt` / `generate_series_definition` / `generate_season_plan`
+→ salida validada (Pydantic) | `raise LLMProviderError`; y
+`submit_prompt -> GenerationSubmission | raise ComfyUIBridgeError`.
 
 ## 8. Índice de decisiones pendientes
 

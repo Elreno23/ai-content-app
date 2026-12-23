@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "ai-content/actions_schema.json",
   "title": "Propuestas de acontecimientos del LLM (propose_validate)",
-  "description": "Contrato de salida del LLM para propuestas estructuradas de acontecimientos, que el backend valida antes de persistir (decision aprobada: propose_validate). ESTADO: diseno aprobado en su estructura general; la taxonomia de tipos y el mecanismo de referencia a personajes estan PENDIENTES de aprobacion (ver campo 'x_pending_decisions'). Este schema NO es implementado todavia (H3 no ha sido ejecutado).",
+  "description": "Contrato de salida del LLM para propuestas estructuradas de acontecimientos, que el backend valida antes de materializar. ESTADO: IMPLEMENTADO y verificado (M3/M4). Reglas vigentes: la taxonomia de tipos es una convencion abierta VERBO_OBJETO sin enum cerrado (DEC-025); el LLM referencia personajes y ubicaciones existentes por nombre, resueltos a FK por el backend (DEC-026); las propuestas invalidas se rechazan con log simple y el proceso continua (rechazo parcial, DEC-027); el LLM no crea entidades del mundo (DEC-028). Flujo DEC-052: las propuestas se VALIDAN en develop sin persistirse (stateless: las retiene el frontend) y los eventos oficiales se materializan SOLO en approve_narrative.",
   "type": "object",
   "required": [
     "proposals"
@@ -11,7 +11,7 @@
     "proposals": {
       "type": "array",
       "minItems": 1,
-      "description": "Conjunto de acontecimientos que el LLM propone registrar tras el desarrollo de un capitulo. El backend valida cada propuesta de forma independiente; una propuesta invalida se rechaza sin invalidar necesariamente el resto (semaforica de rechazo parcial PENDIENTE de aprobacion).",
+      "description": "Conjunto de acontecimientos que el LLM propone registrar tras el desarrollo de un capitulo. El backend valida cada propuesta de forma independiente; una propuesta invalida se rechaza con un log simple sin invalidar el resto (rechazo parcial, DEC-027; sin estructuras de informe desde DEC-052).",
       "items": {
         "$ref": "#/$defs/eventProposal"
       }

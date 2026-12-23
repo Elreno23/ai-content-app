@@ -1,7 +1,7 @@
 # SPEC.md — Especificación del sistema ai-content
 
 > Documento de entrada del proyecto. Describe el sistema **tal como existe en el
-> código hoy** (migraciones 0001-0010; estado PL-A1 rediseñado) y
+> código hoy** (migraciones 0001-0012; PL-A1/PL-B1/PL-E1/PL-F1 ejecutados) y
 > mantiene el **plan de desarrollo vigente en §8**.
 > Etiquetas: **[EXISTE]** implementado y verificado · **[APROBADO-PENDIENTE]**
 > decisión aprobada sin implementar · **[PROPUESTA]** requiere aprobación.
@@ -35,9 +35,10 @@ siendo manual (CRUD HTTP); la fase prioritaria del plan (§8.2) la automatiza.
 ```
 HTTP: main.py — health "/" + 9 exception handlers (404/422/500/502/503/504)
         + middleware de correlación (cid por petición, X-Correlation-ID,
-        DEC-041/043) + routers en app/routes/ (43 endpoints de negocio, DEC-043/054/055):
+        DEC-041/043) + routers en app/routes/ (41 endpoints de negocio,
+        DEC-043/054/055):
   series (sin PATCH — inmutables, DEC-051); chapters sin creación manual
-  (nacen por develop-next; develop = reintento, DEC-054); DELETEs con
+  (nacen por develop-next; sin reintento por chapter_id, DEC-055); DELETEs con
   protección 409 de integridad histórica (DEC-054);
   characters/locations CRUD (409 por
   nombre duplicado, solo índice uq_characters_series_name);
@@ -50,9 +51,13 @@ HTTP: main.py — health "/" + 9 exception handlers (404/422/500/502/503/504)
 Services/narrative:
   SeriesService        generate_proposal (LLM stateless, sin BD)
                        + approve_proposal (crea serie+bible+catálogo, 1 tx)
-  ChapterService       develop_chapter() + approve_narrative() (transacciones atómicas)
+  SeasonService        generate_season_plan (arco stateless) + approve_season_plan
+                       (persiste seasons.arc, 1 tx) — puerta del desarrollo
+  ChapterService       develop_next_chapter(season_id) + approve_narrative()
+                       (transacciones atómicas)
   WorldStateService    propose_validate (P2/P3/P9) + freeze snapshot + resumen encadenado
-  ContextBuilder       biblia + loglines + resumen rodante + último snapshot + fichas
+  ContextBuilder       arco + biblia + catálogo + resúmenes previos + resumen
+                       rodante + último snapshot + fichas
   VisualService        puerta narrative_approved + prompt de imagen (LLM + fallback) + despacho
   GenerationService    poll /history → descarga outputs → estados → approve/reject humanos
 Services/ai:
@@ -75,7 +80,7 @@ Models: Series → Season → Chapter → Scene → Beat → Shot → Generation
 
 ## 3. Modelo de datos [EXISTE]
 
-15 tablas (`migraciones 0001-0010`, PostgreSQL, Alembic):
+15 tablas (`migraciones 0001-0012`, PostgreSQL, Alembic):
 
 | Ámbito | Tablas |
 |---|---|
@@ -102,7 +107,8 @@ approve_narrative(chapter_id, {proposals?}):   [humano]
 create_shot(beat_id):            [requiere narrative_approved]
   → visual_status='visualizing'
 dispatch_shot(shot_id):
-  → prompt de imagen (LLM con fallback determinista, ≤77 tokens)
+  → prompt de imagen (LLM con fallback determinista; límite configurable,
+    sin límite en Flux3 — prosa natural)
   → ComfyUI POST /prompt → Generation(queued, snapshot de workflow, seed)
 poll_generation(generation_id):  [explícito, sin workers]
   → /history → descarga PNG a backend/generated/ → done
@@ -119,7 +125,7 @@ Ollama + render en ComfyUI): ver `history/M4_production_plan.md`.
 |---|---|---|
 | Desarrollo de capítulo (1 llamada) | `backend/app/schemas/chapter.schema.json` (4-6 escenas × 2-5 beats, numeración consecutiva, events ≤12, `extra=forbid`) | `app/schemas/parsers/chapter_parser.py` |
 | Resumen rodante | texto ≤2000 chars (sin `format` — Ollama solo acepta `json`/schema) | no-vacío + truncado |
-| Prompt de imagen | inglés keyword-style, ≤77 tokens (límite CLIP del workflow) | no-vacío + truncado por comas |
+| Prompt de imagen | inglés en prosa natural (Flux3, DEC-057) | no-vacío + truncado opcional por comas (no-op sin límite) |
 
 ## 6. Cobertura
 
@@ -130,13 +136,13 @@ Ollama + render en ComfyUI): ver `history/M4_production_plan.md`.
 | Aprobación humana + snapshot + resumen rodante encadenado | [EXISTE] |
 | Producción visual (shots, generations, poll, descarga, visual_complete) | [EXISTE] |
 | Contratos LLM + validación estricta + errores tipados → HTTP | [EXISTE] |
-| Suite de tests (137, estado PL-A1) + coherencia modelo↔migraciones | [EXISTE] |
+| Suite de tests (156: 154 passed / 2 failed) + coherencia modelo↔migraciones | [EXISTE] |
 | Observabilidad estructurada (log_op, estados, transacciones, correlación + middleware HTTP) | [EXISTE] |
 | Config externalizada (pydantic-settings) + composition root (Depends) | [EXISTE] |
 | Endpoints HTTP de negocio (CRUD + flujo narrativo + flujo visual) | [EXISTE] |
 | Definición de serie por LLM: propuesta stateless + aprobación creadora (PL-A1 rediseñado, DEC-049) | [EXISTE] |
 | Planificación de temporada = arco (SeasonService, puerta del desarrollo) | [EXISTE] |
-| **Fase prioritaria restante (D integración pulida, E eventos en planes, F revisión API — ver §8.2)** | **[APROBADO-PENDIENTE]** |
+| **Fase prioritaria restante (D integración pulida, F revisión API — ver §8.2)** | **[APROBADO-PENDIENTE]** |
 | Worker ComfyUI + polling automático (secuenciado tras §8.2; el poll sigue siendo llamada explícita) | [APROBADO-PENDIENTE] |
 | Consistencia visual de personajes (referencias de imagen/LoRA) | [PROPUESTA] — OPEN-04 |
 | Pipeline de vídeo | [PROPUESTA] — OPEN-05 |
@@ -146,7 +152,7 @@ Ollama + render en ComfyUI): ver `history/M4_production_plan.md`.
 
 ## 7. Decisiones
 
-Log único: `decisions/DECISIONS.md` (DEC-001..050). Pendientes: OPEN-03, 04,
+Log único: `decisions/DECISIONS.md` (DEC-001..057). Pendientes: OPEN-03, 04,
 05 y 15 (ver `RULES.md` §8; OPEN-01/02 y 07..14 resueltas en DEC-045 sin
 implementar todavía; OPEN-06 resuelta e implementada). Equivalencias de
 identificadores antiguos y mapa operación↔endpoint:
@@ -161,8 +167,9 @@ estado. El detalle de lo ejecutado vive en `history/`, las decisiones en
 ### 8.1 Fases ejecutadas [EXISTE]
 
 FIX-01..03 (bloques correctivos) · M1-M4 (estructura, narrativa, estado del
-mundo, producción visual) · capa API REST (30 endpoints, DEC-043) ·
-observabilidad (DEC-041) · config externalizada (DEC-042). Informes: `history/`.
+mundo, producción visual) · capa API REST (DEC-043: 30 endpoints entonces;
+41 de negocio hoy) · observabilidad (DEC-041) · config externalizada
+(DEC-042). Informes: `history/`.
 
 ### 8.2 Fase prioritaria: planificación narrativa automatizada [APROBADO-PENDIENTE]
 
@@ -212,10 +219,10 @@ chapter_id (DEC-055): un fallo del LLM no deja filas ni consume número. **Regen
 solo se sustituye con aprobación humana; lo aprobado permanece intacto.
 OPEN-15 (trazabilidad) disuelta por diseño.
 
-**D. Integración con el desarrollo narrativo** — `ContextBuilder` incorpora
+**D. Integración con el desarrollo narrativo [APROBADO-PENDIENTE]** — `ContextBuilder` incorpora
 la definición de serie y la planificación de la temporada al contexto;
-`ChapterService` desarrolla cada capítulo respetando su logline y su posición
-en el arco; la continuidad se mantiene con capítulos anteriores, snapshots y
+`ChapterService` desarrolla cada capítulo respetando su posición en el arco;
+la continuidad se mantiene con capítulos anteriores, snapshots y
 resumen rodante; las reglas actuales de escenas/beats/estructura JSON se
 conservan; sin duplicar responsabilidades de `ContextBuilder`,
 `ChapterService` ni repositorios.
@@ -226,9 +233,9 @@ y devuelve las propuestas válidas al frontend (stateless); la aprobación
 narrativa las revalida y materializa los eventos oficiales, y el snapshot y
 resumen rodante se derivan de ellos. Rechazadas: log simple y descarte. El
 desarrollo de capítulos es dinámico sin logline (migración 0011); PL-B1
-añadirá el arco de temporada al contexto.
+añadió el arco de temporada al contexto.
 
-**F. Revisión e integración de la API** — revisar los contratos y endpoints
+**F. Revisión e integración de la API [APROBADO-PENDIENTE]** — revisar los contratos y endpoints
 afectados por PL-A1, PL-B1, PL-D1 y PL-E1; comprobar coherencia entre
 servicios, schemas, repositorios y API; orientar la API a los flujos
 principales del producto y permitir que una operación coordine internamente

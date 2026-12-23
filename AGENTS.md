@@ -61,6 +61,16 @@ Una autorización para un bloque permite ejecutar todas las operaciones incluida
 
 Si durante la implementación aparece una necesidad fuera del alcance aprobado, detente y consulta al usuario.
 
+### 3.1 Ejecución de comandos de diagnóstico
+
+- Ejecuta directamente los comandos de lectura y diagnóstico permitidos por la configuración de OpenCode.
+- No solicites autorización al usuario para operaciones de solo lectura que ya estén autorizadas.
+- Evita encadenar múltiples comandos mediante `;`, `&&` o pipelines complejos cuando puedan provocar solicitudes de permisos innecesarias.
+- Divide las operaciones de diagnóstico en comandos independientes cuando sea necesario.
+- No reduzcas el alcance de una inspección por evitar comandos encadenados.
+- Mantén las restricciones de autorización para operaciones de escritura, modificación, borrado y ejecución de acciones protegidas.
+- Nunca interpretes esta regla como autorización para modificar archivos, bases de datos o configuraciones.
+
 ## 4. Implementación y calidad
 
 - Mantén el tipado y los patrones existentes.
@@ -87,9 +97,10 @@ Documentación principal:
 - `SPEC.md`: arquitectura, componentes y flujos.
 - `DATA_MODEL.md`: entidades, relaciones y persistencia.
 - `RULES.md`: reglas de negocio y validaciones.
-- `schemas/*.json`: contratos del LLM.
+- `backend/app/schemas/*.schema.json`: contratos del LLM.
 - `decisions/DECISIONS.md`: decisiones arquitectónicas, motivos, alternativas y consecuencias.
 - `decisions/EQUIVALENCE_TABLE.md`: correspondencias de identificadores y nomenclaturas.
+- `ROADMAP.md`: pendientes confirmados y deuda técnica.
 
 No modifiques documentos que no estén afectados ni conviertas el mantenimiento documental en una tarea desproporcionada.
 

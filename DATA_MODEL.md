@@ -1,6 +1,6 @@
 # DATA_MODEL.md — Modelo de datos y estado del mundo
 
-> Describe las 15 tablas reales (migraciones 0001-0010) y las reglas del estado
+> Describe las 15 tablas reales (migraciones 0001-0012) y las reglas del estado
 > narrativo. Fuente de verdad del esquema: `Base.metadata` + migraciones Alembic;
 > la coherencia entre ambos está vigilada por `tests/test_migration_coherence.py`.
 
@@ -24,7 +24,7 @@
 - La validación backend (`propose_validate`) es la única puerta de entrada al
   estado del mundo.
 
-## 2. Tablas reales (migraciones 0001-0010) [EXISTE]
+## 2. Tablas reales (migraciones 0001-0012) [EXISTE]
 
 ### 2.1 Estructura narrativa
 - **`series`**: biblia (JSONB, **write-once** — DEC-048/R1.5: se fija al crear
@@ -72,16 +72,18 @@
 
 El LLM **propone** acontecimientos estructurados (dentro de la respuesta del
 capítulo — `chapter.schema.json` + `actions.schema.json`); el backend valida
-antes de persistir: resolución de nombres → FK (P2), rechazo parcial con
-informe al llamador (P3), sin creación de entidades por el LLM (P9). Contrato
-formal: `backend/app/schemas/actions.schema.json`.
+antes de materializar: resolución de nombres → FK (P2), rechazo parcial con
+log simple y descarte (P3), sin creación de entidades por el LLM (P9).
+Contrato formal: `backend/app/schemas/actions.schema.json`.
 
 ## 4. Los tres artefactos de estado [EXISTE]
 
 1. **Acontecimientos** (`events`): *qué ha sucedido*. Append-only, auditables,
-   trazables al capítulo y a la llamada LLM. **Se persisten en
-   `develop_chapter`** (decisión DEC-031/033); las propuestas inválidas se
-   rechazan y se informan, sin fila.
+   trazables al capítulo y a la llamada LLM. **Las propuestas se VALIDAN en
+   develop sin persistirse** (stateless, DEC-052: las retiene el frontend) y
+   los eventos oficiales se **materializan SOLO al aprobar**
+   (`approve_narrative`); las inválidas se descartan con un log simple, sin
+   fila.
 2. **WorldStateSnapshot**: *cómo está el mundo*. Se congela **al aprobar** el
    capítulo (`approve_narrative`): mecánico derivado de los eventos del
    capítulo (personajes presentes, ubicaciones usadas, lista de eventos) +
