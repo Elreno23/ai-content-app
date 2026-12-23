@@ -35,14 +35,7 @@
 | 2 | **OPEN-04 — Consistencia visual avanzada** (character sheet / IP-Adapter / LoRA) | Campos `visual_refs` sin mecanismo | `RULES.md` §8, `DATA_MODEL.md` §2.3 (nivel prompt ya implementado, DEC-034/040) |
 | 3 | **OPEN-05 — Pipeline de vídeo** | Output tipo `video` en `Generation.outputs` | `RULES.md` R4.5, §8 |
 
-## 4. Tests fallidos (2 de 156) [PENDIENTE DE DECISIÓN]
-
-| Test | Causa verificada | Acción propuesta (requiere decisión) |
-|---|---|---|
-| `test_open06::test_dispatch_fallback_uses_db_context` | El aserto espera `p.endswith("detailed")`; el `FALLBACK_STYLE_SUFFIX` real termina en `"...sharp focus"` (`visual_service.py:37-40`) y el fallback añade `"."` final. El sufijo cambió con la migración a prosa natural (DEC-057) y el test quedó desalineado | Alinear el aserto con el sufijo vigente (recomendado: el código refleja DEC-057) o restaurar el sufijo anterior. Sin cambios aplicados |
-| `test_config::test_defaults_match_current_constants` | `conftest.py` carga `backend/.env` al entorno (`load_dotenv`); `COMFY_BASE_URL=https://...runpod.net/` contamina `Settings(_env_file=None)` (pydantic-settings lee variables de entorno) | Aislar el test con `monkeypatch.delenv("COMFY_BASE_URL", raising=False)` (y afines) o neutralizar el dotenv en tests de defaults |
-
-## 5. Deuda técnica conocida [DEUDA TÉCNICA]
+## 4. Deuda técnica conocida [DEUDA TÉCNICA]
 
 | # | Deuda | Evidencia |
 |---|---|---|
@@ -53,7 +46,7 @@
 | 5 | Guard `DELETE /chapters/{id}` con rama inalcanzable tras el `raise` (la rama `planned` ya no ocurre con el flujo atómico; la condición se conserva a prueba de futuro) | `DEC-055`, `routes/chapters.py:67-87` |
 | 6 | Carpeta raíz `schemas/` vacía (residuo de la reorganización documental) | Inventario Fase 1 |
 
-## 6. Cobertura sin pruebas (gaps detectados)
+## 5. Cobertura sin pruebas (gaps detectados)
 
 | Área | Gap |
 |---|---|

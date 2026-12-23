@@ -4,7 +4,31 @@ from pydantic import ValidationError
 from app.core.config import Settings, get_settings
 
 
-def test_defaults_match_current_constants():
+def test_defaults_match_current_constants(monkeypatch):
+    # Aislamiento: conftest carga backend/.env al proceso (load_dotenv) y
+    # pydantic-settings lee variables de entorno aunque _env_file=None.
+    # Se limpian los campos de Settings para validar SOLO los defaults.
+    for field in (
+        "DATABASE_URL",
+        "MODEL_NAME",
+        "OLLAMA_CHAT_URL",
+        "LLM_TIMEOUT",
+        "SUMMARY_TIMEOUT",
+        "GEN_NUM_CTX",
+        "GEN_NUM_PREDICT",
+        "GEN_TEMPERATURE",
+        "COMFY_BASE_URL",
+        "WORKFLOW_PATH",
+        "GENERATED_OUTPUT_DIR",
+        "COMFY_AUTH_HEADER",
+        "COMFY_SUBMIT_TIMEOUT",
+        "COMFY_HISTORY_TIMEOUT",
+        "COMFY_OUTPUT_TIMEOUT",
+        "POLL_INTERVAL_SECONDS",
+        "LOG_FORMAT",
+        "LOG_LEVEL",
+    ):
+        monkeypatch.delenv(field, raising=False)
     s = Settings(database_url="postgresql+asyncpg://x", _env_file=None)
     assert s.model_name == "qwen-local"
     assert s.ollama_chat_url == "http://127.0.0.1:11434/api/chat"

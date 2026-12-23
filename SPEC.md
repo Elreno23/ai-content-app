@@ -136,7 +136,7 @@ Ollama + render en ComfyUI): ver `history/M4_production_plan.md`.
 | Aprobación humana + snapshot + resumen rodante encadenado | [EXISTE] |
 | Producción visual (shots, generations, poll, descarga, visual_complete) | [EXISTE] |
 | Contratos LLM + validación estricta + errores tipados → HTTP | [EXISTE] |
-| Suite de tests (156: 154 passed / 2 failed) + coherencia modelo↔migraciones | [EXISTE] |
+| Suite de tests (156, todas en verde) + coherencia modelo↔migraciones | [EXISTE] |
 | Observabilidad estructurada (log_op, estados, transacciones, correlación + middleware HTTP) | [EXISTE] |
 | Config externalizada (pydantic-settings) + composition root (Depends) | [EXISTE] |
 | Endpoints HTTP de negocio (CRUD + flujo narrativo + flujo visual) | [EXISTE] |

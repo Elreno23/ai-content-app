@@ -11,7 +11,7 @@ from app.models.season import Season
 from app.models.series import Series
 from app.models.scene import Scene
 from app.services.narrative.chapter_service import ChapterService
-from app.services.narrative.visual_service import VisualService
+from app.services.narrative.visual_service import FALLBACK_STYLE_SUFFIX, VisualService
 from tests.test_h3_1_structure import (  # noqa: F401
     fresh,
     make_session_maker,
@@ -284,6 +284,8 @@ def test_dispatch_fallback_uses_db_context(fresh):
         p = result.generation.prompt_text
         assert "juan visual appearance" in p  # apariencia del personaje del beat
         assert "dim living room" in p  # visual prompt de la ubicación
-        assert p.endswith("detailed")  # sufijo de estilo intacto
+        # sufijo de estilo vigente (prosa natural Flux3, DEC-057): se aserta
+        # contra la constante para que el test sobreviva a futuros ajustes
+        assert p.endswith(FALLBACK_STYLE_SUFFIX + ".")
 
     run(body())
