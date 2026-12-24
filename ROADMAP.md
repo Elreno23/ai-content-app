@@ -13,14 +13,14 @@
 
 ## 1. Orden de ejecución vigente [APROBADO-PENDIENTE]
 
-Secuencia acordada por el usuario (auditoría previa al Bloque 1):
+Secuencia acordada por el usuario (auditoría previa al Bloque 1; §8.2-D
+cerrado con DEC-060):
 
 | # | Pendiente | Alcance | Fuente |
 |---|---|---|---|
-| 1 | **SPEC §8.2-D — Integración pulida** | Pulir posición del capítulo en el arco (gancho de escena final) en `build_next_chapter_context` / prompt de desarrollo; sin duplicar responsabilidades de `ContextBuilder` ni `ChapterService` | `SPEC.md` §8.2-D |
-| 2 | **R6.2 — Coherencia semántica con el estado del mundo** | La taxonomía de tipos está resuelta (convención abierta VERBO_OBJETO, DEC-025); queda validar coherencia semántica de propuestas contra el estado del mundo, sin enum cerrado | `RULES.md` R6.2, `DEC-025` |
-| 3 | **SPEC §8.3 — Worker de ComfyUI + polling automático** | Hoy `poll_generation` es llamada explícita (`POST /generations/{id}/poll`); automatizar el sondeo y el paso queued→rendering→done, con recuperación ante fallos | `SPEC.md` §8.3, `RULES.md` R4.9, `DEC-037/042` (`poll_interval_seconds` sin consumidor) |
-| 4 | **SPEC §8.2-F — Revisión e integración de la API [APLAZADA]** | Se mantiene en el plan sin eliminar: comprobar coherencia servicios↔schemas↔repositorios↔endpoints tras PL-A1/B1/D1/E1; orientar la API a los flujos del producto (operaciones que coordinen servicios internamente). Resecuenciada tras el worker por orden del usuario, sin fecha | `SPEC.md` §8.2-F |
+| 1 | **R6.2 — Coherencia semántica con el estado del mundo** | La taxonomía de tipos está resuelta (convención abierta VERBO_OBJETO, DEC-025); queda validar coherencia semántica de propuestas contra el estado del mundo, sin enum cerrado | `RULES.md` R6.2, `DEC-025` |
+| 2 | **SPEC §8.3 — Worker de ComfyUI + polling automático** | Hoy `poll_generation` es llamada explícita (`POST /generations/{id}/poll`); automatizar el sondeo y el paso queued→rendering→done, con recuperación ante fallos | `SPEC.md` §8.3, `RULES.md` R4.9, `DEC-037/042` (`poll_interval_seconds` sin consumidor) |
+| 3 | **SPEC §8.2-F — Revisión e integración de la API [APLAZADA]** | Se mantiene en el plan sin eliminar: comprobar coherencia servicios↔schemas↔repositorios↔endpoints tras PL-A1/B1/D1/E1; orientar la API a los flujos del producto (operaciones que coordinen servicios internamente). Resecuenciada tras el worker por orden del usuario, sin fecha | `SPEC.md` §8.2-F |
 
 ## 2. Otras reglas aprobadas sin implementar [APROBADO-PENDIENTE]
 

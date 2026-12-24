@@ -7,10 +7,12 @@ from app.models.chapter import Chapter
 from app.models.scene import Scene
 from app.models.season import Season
 from app.repositories.beat_repository import BeatRepository
+from app.repositories.character_repository import CharacterRepository
 from app.repositories.chapter_repository import ChapterRepository
 from app.repositories.scene_repository import SceneRepository
 from app.repositories.season_repository import SeasonRepository
 from app.repositories.series_repository import SeriesRepository
+from app.repositories.world_state_repository import WorldStateRepository
 from app.schemas.parsers.chapter_parser import (
     MAX_BEATS_PER_SCENE,
     MAX_SCENES,
@@ -368,11 +370,10 @@ def test_develop_next_atomic_on_llm_failure(fresh):
 
 def test_develop_next_rejects_chapter_limit(fresh):
     """R1.2/DEC-058: max_chapters_per_season limita develop-next (422)."""
+
     async def body():
         async with make_session_maker(fresh)() as session:
-            series = await SeriesRepository(session).create(
-                "Limitada", max_chapters_per_season=1
-            )
+            series = await SeriesRepository(session).create("Limitada", max_chapters_per_season=1)
             season = await SeasonRepository(session).create(series.id, 1)
             season.arc = {
                 "premise": "Premisa del arco del test de la temporada.",
@@ -397,6 +398,7 @@ def test_develop_next_rejects_chapter_limit(fresh):
 
 def test_develop_next_rejects_default_limit_of_20(fresh):
     """R1.2/DEC-045: max_chapters_per_season NULL -> límite por defecto 20."""
+
     async def body():
         async with make_session_maker(fresh)() as session:
             series = await SeriesRepository(session).create("Default")
@@ -413,12 +415,147 @@ def test_develop_next_rejects_default_limit_of_20(fresh):
             await session.commit()
             season_id = season.id
         async with make_session_maker(fresh)() as session:
-            service = ChapterService(
-                session, FakeProvider(structure=structure_from_payload())
-            )
+            service = ChapterService(session, FakeProvider(structure=structure_from_payload()))
             with pytest.raises(NarrativeStateError) as exc:
                 await service.develop_next_chapter(season_id)
             assert "20" in str(exc.value)
+
+    run(body())
+
+
+_TEST_ARC = {
+    "premise": "Premisa del arco de la temporada de prueba.",
+    "climax": "Clímax del arco de la temporada de prueba.",
+    "resolution": "Resolución del arco de la temporada de prueba.",
+}
+
+
+def test_prompt_includes_arc_fichas_and_budget(fresh):
+    """§8.2-D/DEC-060: el prompt llega al LLM con arco, fichas y presupuesto."""
+
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            series = await SeriesRepository(session).create("Con Arco")
+            season = await SeasonRepository(session).create(series.id, 1)
+            season.arc = _TEST_ARC
+            await CharacterRepository(session).create(
+                series.id, "Andres", description="Detective veterano con abrigo gris"
+            )
+            await session.commit()
+            season_id = season.id
+        provider = FakeProvider(structure=structure_from_payload())
+        async with make_session_maker(fresh)() as session:
+            await ChapterService(session, provider).develop_next_chapter(season_id)
+        prompt = provider.last_prompt
+        assert "Premisa del arco de la temporada de prueba" in prompt
+        assert "Clímax del arco de la temporada de prueba" in prompt
+        # ficha con descripción, no solo el nombre
+        assert "Detective veterano con abrigo gris" in prompt
+        assert "de un máximo de 20" in prompt  # default DEC-058
+        assert "quedan 19" in prompt
+        assert "CIERRE DE TEMPORADA" not in prompt  # quedan 19 > 2
+
+    run(body())
+
+
+def test_prompt_rolling_summary_by_season(fresh):
+    """§8.2-D/D1: el resumen acumulado entra al prompt cuando existe; en el
+    primer arranque (sin rolling) la sección no aparece."""
+
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            series = await SeriesRepository(session).create("Saga")
+            s1 = await SeasonRepository(session).create(series.id, 1)
+            s1.arc = _TEST_ARC
+            s2 = await SeasonRepository(session).create(series.id, 2)
+            s2.arc = _TEST_ARC
+            await session.commit()
+            s1_id, s2_id = s1.id, s2.id
+        provider = FakeProvider(structure=structure_from_payload())
+        async with make_session_maker(fresh)() as session:
+            await ChapterService(session, provider).develop_next_chapter(s1_id)
+        assert "RESUMEN ACUMULADO" not in provider.last_prompt
+        # la temporada 1 se cierra con su resumen (lo genera approve_narrative)
+        async with make_session_maker(fresh)() as session:
+            await WorldStateRepository(session).upsert_rolling_summary(
+                s1_id, "Resumen acumulado MARKER de la temporada uno."
+            )
+            await session.commit()  # los repos solo hacen flush (DEC-014)
+        async with make_session_maker(fresh)() as session:
+            await ChapterService(session, provider).develop_next_chapter(s2_id)
+        assert "RESUMEN ACUMULADO" in provider.last_prompt
+        assert "Resumen acumulado MARKER de la temporada uno" in provider.last_prompt
+
+    run(body())
+
+
+def test_prompt_excludes_snapshot_payload(fresh):
+    """§8.2-D/D2: el snapshot existe en BD pero NO entra al prompt."""
+
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            series = await SeriesRepository(session).create("Snap")
+            season = await SeasonRepository(session).create(series.id, 1)
+            season.arc = _TEST_ARC
+            await session.commit()
+            season_id = season.id
+        provider = FakeProvider(structure=structure_from_payload())
+        async with make_session_maker(fresh)() as session:
+            service = ChapterService(session, provider)
+            result = await service.develop_next_chapter(season_id)
+            chapter_id = result.chapter.id
+            await service.approve_narrative(chapter_id)  # congela snapshot
+        async with make_session_maker(fresh)() as session:
+            snapshot = await WorldStateRepository(session).get_snapshot(chapter_id)
+            assert snapshot is not None and "characters_present" in snapshot.payload
+        async with make_session_maker(fresh)() as session:
+            await ChapterService(session, provider).develop_next_chapter(season_id)
+        assert "characters_present" not in provider.last_prompt
+
+    run(body())
+
+
+def test_prompt_closing_heuristic_near_limit(fresh):
+    """§8.2-D/D3: con pocos capítulos restantes, el prompt pide cierre."""
+
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            series = await SeriesRepository(session).create("Corta", max_chapters_per_season=3)
+            season = await SeasonRepository(session).create(series.id, 1)
+            season.arc = _TEST_ARC
+            await session.commit()
+            season_id = season.id
+        provider = FakeProvider(structure=structure_from_payload())
+        async with make_session_maker(fresh)() as session:
+            await ChapterService(session, provider).develop_next_chapter(season_id)
+        assert "de un máximo de 3" in provider.last_prompt
+        assert "CIERRE DE TEMPORADA" in provider.last_prompt
+
+    run(body())
+
+
+def test_prompt_requests_scene_location_and_beat_characters(fresh):
+    """DEC-040/DEC-061: el pide al LLM la ubicación por escena y los
+    personajes por beat (el ejemplo y las reglas los incluían solo en
+    events; sin ello el contexto visual nacía vacío en producción)."""
+
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            series = await SeriesRepository(session).create("Visual")
+            season = await SeasonRepository(session).create(series.id, 1)
+            season.arc = _TEST_ARC
+            await session.commit()
+            season_id = season.id
+        provider = FakeProvider(structure=structure_from_payload())
+        async with make_session_maker(fresh)() as session:
+            await ChapterService(session, provider).develop_next_chapter(season_id)
+        prompt = provider.last_prompt
+        # regla explícita para escena y beat
+        assert 'Cada escena incluye "location"' in prompt
+        assert 'Cada beat incluye "characters"' in prompt
+        # el ejemplo de estructura los muestra en escena y beat
+        assert '"location": "string o null",\n        "beats"' in prompt
+        assert '"content": "string", "characters": ["nombre"]' in prompt
 
     run(body())
 

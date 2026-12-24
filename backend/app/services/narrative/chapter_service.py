@@ -54,6 +54,12 @@ if TYPE_CHECKING:
 
 
 @dataclass
+class NameResolution:
+    entity_id: int | None = None
+    warning: str | None = None
+
+
+@dataclass
 class ChapterDevelopmentResult:
     chapter: "Chapter"
     proposals: list[EventProposal] = field(default_factory=list)
@@ -116,6 +122,7 @@ class ChapterService:
                     "Crea una temporada nueva para continuar la historia."
                 )
             op.add(chapter_limit=limit)
+            context["chapter_limit"] = limit  # §8.2-D: el prompt publica el límite
             prompt = self._build_development_prompt(context)
             structure = await self.provider.generate_chapter_structure(prompt)
             try:
@@ -197,26 +204,18 @@ class ChapterService:
                 events_created=len(events),
             )
 
-    """REFACTORIZAR: CREAR CLASE: 
-    class NameResolution:
-    entity_id: int | None = None
-    warning: str | None = None"""
-
-    # EVITAMOS TUPLAS -> MAS LEGIBLE
-    async def _resolve_name(
-        self, series_id: int, kind: str, name: str | None
-    ) -> tuple[int | None, str | None]:
+    async def _resolve_name(self, series_id: int, kind: str, name: str | None) -> NameResolution:
         """Resuelve un nombre existente a id (P2). Inexistente -> (None, warning).
 
         kind: 'character' o 'location' (elige el repositorio).
         """
         if name is None:
-            return None, None
+            return NameResolution()
         repo = self.character_repo if kind == "character" else self.location_repo
         entity = await repo.find_by_name(series_id, name)
         if entity is None:
-            return None, f"{kind} inexistente: '{name}'"
-        return entity.id, None
+            return NameResolution(warning=f"{kind} inexistente: '{name}'")
+        return NameResolution(entity_id=entity.id)
 
     async def _persist_structure(
         self, chapter, structure: ChapterStructure, series_id: int
@@ -227,10 +226,17 @@ class ChapterService:
         chapter.title = structure.title
         chapter.summary = structure.summary
         for scene_data in structure.scenes:
-            location_id, w = await self._resolve_name(series_id, "location", scene_data.location)
-            if w:
-                validation_rejected("scene.location", scene_data.location, w, chapter_id=chapter.id)
-                warnings.append(f"escena {scene_data.number}: {w}")
+            resolution_location = await self._resolve_name(
+                series_id, "location", scene_data.location
+            )
+            if resolution_location.warning:
+                validation_rejected(
+                    "scene.location",
+                    scene_data.location,
+                    resolution_location.warning,
+                    chapter_id=chapter.id,
+                )
+                warnings.append(f"escena {scene_data.number}: {resolution_location.warning}")
             scene = await self.scene_repo.create(
                 chapter.id,
                 scene_data.number,
@@ -238,16 +244,23 @@ class ChapterService:
                 summary=scene_data.summary,
             )
             # columna escalar: asignable en estado persistente (UPDATE al flush)
-            scene.location_id = location_id
+            scene.location_id = resolution_location.entity_id
             for beat_data in scene_data.beats:
                 beat_characters: list[Character] = []
                 for name in beat_data.characters:
-                    character_id, w = await self._resolve_name(series_id, "character", name)
-                    if w:
-                        validation_rejected("beat.characters", name, w, chapter_id=chapter.id)
-                        warnings.append(f"beat {scene_data.number}.{beat_data.number}: {w}")
+                    resolution_character = await self._resolve_name(series_id, "character", name)
+                    if resolution_character.warning:
+                        validation_rejected(
+                            "beat.characters",
+                            name,
+                            resolution_character.warning,
+                            chapter_id=chapter.id,
+                        )
+                        warnings.append(
+                            f"beat {scene_data.number}.{beat_data.number}: {resolution_character.warning}"
+                        )
                         continue
-                    character = await self.character_repo.get(character_id)
+                    character = await self.character_repo.get(resolution_character.entity_id)
                     beat_characters.append(character)
                 # relación M:N asignada en estado pendiente (antes del flush):
                 # evita el lazy load fuera de contexto async (lección Event)
@@ -273,29 +286,80 @@ class ChapterService:
             )
             or "Este es el primer capítulo de la temporada."
         )
-        existing_characters = (
-            ", ".join(c["name"] for c in context.get("characters", [])) or "(ninguno definido)"
+        # §8.2-D/DEC-040: fichas de personajes (nombre + descripción del catálogo).
+        characters = context.get("characters") or []
+        fichas_text = (
+            "\n".join(
+                f"- {c['name']}: {c.get('description') or '(sin descripción)'}" for c in characters
+            )
+            or "(ninguno definido)"
         )
+        existing_characters = ", ".join(c["name"] for c in characters) or "(ninguno definido)"
         existing_locations = ", ".join(context.get("locations", [])) or "(ninguna definida)"
+        # §8.2-D/DEC-053: arco de temporada (la puerta lo exige; ahora llega al LLM).
+        arc = context.get("season_arc") or {}
+        arc_text = (
+            f"- Premisa: {arc.get('premise')}\n- Clímax: {arc.get('climax')}\n"
+            f"- Resolución: {arc.get('resolution')}"
+            if arc
+            else "(sin arco)"
+        )
+        # §8.2-D/DEC-058: presupuesto de temporada + cierre por heurística (D3).
+        chapter_number = context.get("chapter_number")
+        limit = context.get("chapter_limit")
+        remaining_after = (
+            limit - chapter_number if limit is not None and chapter_number is not None else None
+        )
+        budget_text = (
+            f"Este es el capítulo {chapter_number} de un máximo de {limit} de la "
+            f"temporada (quedan {remaining_after} por desarrollar después de este)."
+            if remaining_after is not None
+            else ""
+        )
+        closing_text = (
+            "\n- CIERRE DE TEMPORADA: quedan muy pocos capítulos; orienta la trama "
+            "hacia el clímax y prepara la resolución del arco."
+            if remaining_after is not None and remaining_after <= 2
+            else ""
+        )
+        # §8.2-D/D1: resumen acumulado (única historia disponible en el
+        # primer capítulo de una temporada >= 2).
+        rolling = context.get("rolling_summary")
+        rolling_text = (
+            f"\nRESUMEN ACUMULADO DE LA HISTORIA (temporadas anteriores):\n{rolling}\n"
+            if rolling
+            else ""
+        )
         return f"""Eres el guionista técnico de una serie narrativa. Tu única tarea es desarrollar
-el capítulo {context.get("chapter_number")} de la temporada {context.get("season_number")} de la serie
+el capítulo {chapter_number} de la temporada {context.get("season_number")} de la serie
 "{context.get("series_name")}".
 
 BIBLIA DE LA SERIE:
 {bible_text}
 
+ARCO DE LA TEMPORADA {context.get("season_number")} (desarrolla este capítulo DENTRO del arco;
+los capítulos intermedios avanzan hacia el clímax y el último prepara la
+resolución):
+{arc_text}
+
+PRESUPUESTO DE LA TEMPORADA:
+{budget_text}{closing_text}
+{rolling_text}
 HISTORIA HASTA AHORA (resúmenes de los capítulos anteriores):
 {previous_text}
 
 TIENES LIBERTAD CREATIVA TOTAL para inventar los acontecimientos, conflictos
-y situaciones de este capítulo, manteniendo la coherencia con la biblia y la
-continuidad de lo anterior.
+y situaciones de este capítulo, manteniendo la coherencia con la biblia, el
+arco y la continuidad de lo anterior.
 
 RESTRICCIONES ABSOLUTAS:
 - NO puedes crear personajes nuevos: usa SOLO estos personajes existentes:
   {existing_characters}
 - NO puedes crear ubicaciones nuevas: usa SOLO estas ubicaciones existentes:
   {existing_locations}
+
+PERSONAJES EXISTENTES (fichas):
+{fichas_text}
 
 REGLAS DE NARRATIVA:
 - Escribe en tiempo presente y describe acciones físicas inmediatas y concretas.
@@ -307,6 +371,10 @@ REGLAS DE ESTRUCTURA (OBLIGATORIAS):
 - Entre {MIN_SCENES} y {MAX_SCENES} escenas, numeradas desde 1 de forma consecutiva.
 - Cada escena entre {MIN_BEATS_PER_SCENE} y {MAX_BEATS_PER_SCENE} beats, numerados desde 1 de forma consecutiva.
 - Prohibido generar menos de {MIN_BEATS_PER_SCENE} beats por escena.
+- Cada escena incluye "location" con el nombre EXACTO de una ubicación
+  existente (ver la lista) o null si la escena no ocurre en ninguna definida.
+- Cada beat incluye "characters" con los nombres EXACTOS de los personajes
+  presentes en ese momento (de la lista de fichas; puede ser una lista vacía).
 
 REGLAS DE ACONTECIMIENTOS (events):
 - Registra hasta 12 acontecimientos relevantes del capítulo en "events".
@@ -328,8 +396,9 @@ REGLAS DE FORMATO:
         "number": 1,
         "title": "string o null",
         "summary": "string",
+        "location": "string o null",
         "beats": [
-          {{ "number": 1, "content": "string" }}
+          {{ "number": 1, "content": "string", "characters": ["nombre"] }}
         ]
       }}
     ],

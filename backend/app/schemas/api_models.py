@@ -143,6 +143,7 @@ class BeatOut(Out):
     scene_id: int
     number: int
     content: str
+    characters: list["CharacterOut"] = []
 
 
 class SceneOut(Out):

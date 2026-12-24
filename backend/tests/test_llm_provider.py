@@ -176,9 +176,7 @@ _CALLS = {
 
 
 @pytest.mark.parametrize("method", list(_BROKEN_PAYLOADS))
-def test_validation_failure_logs_structured_event_without_raw_content(
-    monkeypatch, caplog, method
-):
+def test_validation_failure_logs_structured_event_without_raw_content(monkeypatch, caplog, method):
     """R4.10: el fallo de validación registra un evento estructurado
     (tamaño + rutas/reglas de error) y NUNCA el JSON crudo del LLM."""
     raw = json.dumps(_BROKEN_PAYLOADS[method])

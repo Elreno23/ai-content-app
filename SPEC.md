@@ -95,7 +95,8 @@ Detalles y garantías: `DATA_MODEL.md`.
 ```
 develop_next_chapter(season_id):   [flujo ÚNICO atómico, DEC-055]
   temporada leída 1 vez (puerta de arco) → contexto del próximo capítulo
-  (número = max+1, previos por resúmenes) → Ollama (una llamada, ~8-13 min)
+  (número = max+1, arco, fichas de personajes, límite, previos por resúmenes
+  y resumen acumulado) → Ollama (una llamada, ~8-13 min)
   → ChapterStructure validada (4-6 escenas × 2-5 beats + events ≤12)
   → UNA transacción: crea capítulo (nace 'planned') → flush id
   → escenas/beats → valida propuestas de eventos → narrative_complete
@@ -143,7 +144,8 @@ Ollama + render en ComfyUI): ver `history/M4_production_plan.md`.
 | Definición de serie por LLM: propuesta stateless + aprobación creadora (PL-A1 rediseñado, DEC-049) | [EXISTE] |
 | Planificación de temporada = arco (SeasonService, puerta del desarrollo) | [EXISTE] |
 | Límite de capítulos por temporada (R1.2/DEC-058: default 20, check en develop-next) | [EXISTE] |
-| **Fase prioritaria restante (D integración pulida, F revisión API — ver §8.2)** | **[APROBADO-PENDIENTE]** |
+| Contexto del develop al prompt: arco, fichas, presupuesto, resumen acumulado (§8.2-D/DEC-060) y location/characters por escena/beat (DEC-061) | [EXISTE] |
+| **Fase prioritaria restante (F revisión API — ver §8.2)** | **[APROBADO-PENDIENTE]** |
 | Worker ComfyUI + polling automático (secuenciado tras §8.2; el poll sigue siendo llamada explícita) | [APROBADO-PENDIENTE] |
 | Consistencia visual de personajes (referencias de imagen/LoRA) | [PROPUESTA] — OPEN-04 |
 | Pipeline de vídeo | [PROPUESTA] — OPEN-05 |
@@ -220,13 +222,18 @@ chapter_id (DEC-055): un fallo del LLM no deja filas ni consume número. **Regen
 solo se sustituye con aprobación humana; lo aprobado permanece intacto.
 OPEN-15 (trazabilidad) disuelta por diseño.
 
-**D. Integración con el desarrollo narrativo [APROBADO-PENDIENTE]** — `ContextBuilder` incorpora
+**D. Integración con el desarrollo narrativo [EXISTE, DEC-060]** — `ContextBuilder` incorpora
 la definición de serie y la planificación de la temporada al contexto;
 `ChapterService` desarrolla cada capítulo respetando su posición en el arco;
 la continuidad se mantiene con capítulos anteriores, snapshots y
 resumen rodante; las reglas actuales de escenas/beats/estructura JSON se
 conservan; sin duplicar responsabilidades de `ContextBuilder`,
-`ChapterService` ni repositorios.
+`ChapterService` ni repositorios. **Implementado (DEC-060): el prompt de
+desarrollo incluye arco de temporada, fichas de personajes, presupuesto
+(límite/restantes), resumen acumulado y heurística de cierre; el snapshot
+queda fuera del prompt por acotado (R5.4). Además pide `location` por escena
+y `characters` por beat (DEC-061, completando DEC-040): el contexto visual de
+los shots nace con datos del LLM y no vacío.**
 
 **E. Gestión de propuestas de eventos** — **[EXISTE, DEC-052]**: sin tabla
 de propuestas (reemplaza `event_proposals`); el desarrollo valida referencias

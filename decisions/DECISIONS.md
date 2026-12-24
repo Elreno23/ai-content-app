@@ -1580,3 +1580,78 @@ tests asertan el marcador ausente en mensaje, extras y `caplog.text`; suite
 
 **Trazabilidad.** Bloque 1 (R4.10 + cobertura + guard), detectado por el
 propio test parametrizado.
+
+
+---
+
+## DEC-060 §8.2-D: el prompt de desarrollo incorpora arco, fichas, presupuesto y resumen acumulado [APROBADA — decisión del usuario (D1 rolling sí, D2 snapshot fuera, D3 heurística de cierre), implementada]
+
+**Decisión.** `_build_development_prompt` envía ahora al LLM: (1) ARCO DE LA
+TEMPORADA (premise/climax/resolution de `seasons.arc`, DEC-053: la puerta lo
+exigía pero el prompt nunca lo incluía); (2) fichas de personajes (nombre +
+description del catálogo, DEC-040) junto a las listas de nombres que ya usaban
+las restricciones; (3) presupuesto de temporada: «capítulo X de un máximo de L
+(DEC-058); quedan R por desarrollar»; (4) RESUMEN ACUMULADO
+(`rolling_summary`, ≤2000 chars) cuando existe — única historia disponible en
+el primer capítulo de una temporada ≥2 (D1); (5) heurística de cierre: con
+R ≤ 2, instrucción explícita de orientar la trama hacia el clímax y preparar
+la resolución (D3). `latest_snapshot` queda FUERA del prompt (D2): redundante
+con los resúmenes previos y contrario al contexto acotado de R5.4.
+
+**Contexto.** `chapter_limit` se inyecta en el dict de contexto por el
+servicio (el default-20 vive en `ChapterService`, DEC-058); `ContextBuilder`
+no cambia (solo lectura).
+
+**Motivo.** SPEC §8.2-D «integración pulida»: el arco era la puerta del
+desarrollo pero no llegaba al modelo; la continuidad entre temporadas
+dependía de resúmenes previos inexistentes en el arranque de temporada.
+
+**Alternativas descartadas.** Incluir `latest_snapshot` (D2: redundante);
+ampliar `PLANNING_SCHEMA` con pasos de arco por capítulo (D3: cambio de
+contrato LLM + parser + SeasonService, aplazado); resolver el default-20 en
+`ContextBuilder` (duplicaría la constante del servicio).
+
+**Consecuencias.** Sin cambios de contratos ni API; 4 tests nuevos de
+contenido del prompt vía `FakeProvider.last_prompt` (arco+fichas+presupuesto;
+rolling por temporada; exclusión del snapshot; cierre por límite); el prompt
+crece con campos ya acotados por los schemas; R5.3 sigue pendiente (el
+contexto sigue sin persistirse). Pendiente de aceptación de producto: una
+generación real contra Ollama revisando la adherencia al arco.
+
+
+---
+
+## DEC-061 El prompt de desarrollo pide location por escena y characters por beat [APROBADA — decisión del usuario (abrir el hallazgo), implementada]
+
+**Hallazgo.** El ejemplo de «Estructura exacta» del prompt pedía
+`location`/`characters` solo en `events`; ni el ejemplo ni las reglas
+mencionaban los campos de DEC-040/OPEN-06 (`scenes.location_id`,
+`beat_characters`). El parser los acepta (opcionales), así que el LLM no los
+emitia: verificado en las generaciones reales del capítulo 10 (todas las
+escenas con `location_id: null`, beats sin enlaces) → el contexto visual de
+los prompts de imagen (apariencias de personajes, visual prompt de la
+ubicación) llegaba vacío en producción.
+
+**Decisión.** `_build_development_prompt` pide ahora ambos campos: (1) dos
+reglas nuevas en REGLAS DE ESTRUCTURA («Cada escena incluye "location" con el
+nombre EXACTO de una ubicación existente o null»; «Cada beat incluye
+"characters" con los nombres EXACTOS de los personajes presentes, puede ir
+vacía») y (2) el ejemplo de estructura los muestra en escena y beat. Sin
+cambios de contrato: el parser ya los acepta y la resolución nombre→FK ya
+existía (`_resolve_name`/`_persist_structure`, P2/P3 con el refactor
+`NameResolution` del usuario).
+
+**Alternativas descartadas.** Derivar la ubicación de escena y los personajes
+del beat con reglas deterministas post-parseo (inventaría datos no propuestos
+por el LLM, contra R5.1/R3.3); dejarlo en revisión humana (los datos
+alimentan el motor visual de cada shot, no hay revisión por escena
+aplazada — DEC-017).
+
+**Consecuencias.** Sin cambios de esquema/API; 1 test nuevo de contenido del
+prompt (reglas + ejemplo); riesgo asumido de ligeramente más violaciones de
+schema por campo nuevo (mitigado por el parser estricto y el rechazo parcial
+P3); con referencias inexistentes se descarta el enlace con warning, sin
+abortar. Los prompts de imagen pasan a recibir apariencias y ubicaciones
+reales cuando el LLM las declare. Pendiente de aceptación de producto: una
+generación real verificando que escenas nacen con ubicación y beats con
+personajes.

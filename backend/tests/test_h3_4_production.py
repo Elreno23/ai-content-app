@@ -416,6 +416,7 @@ def _completed_history(prompt_id: str) -> dict:
 
 def test_reject_done_generation_persists_rejected(fresh):
     """R4.4: done -> rejected es una transición válida y se persiste."""
+
     async def body():
         async with make_session_maker(fresh)() as session:
             shot_id, _ = await _seed_approved_chapter_with_shot(session)
@@ -441,6 +442,7 @@ def test_reject_then_redispatch_full_lifecycle(fresh):
     """Tras un reject, el re-despacho crea un intento nuevo (R4.2): attempt 2
     se polla a done, se aprueba y cierra visual_complete; el intento 1
     rechazado queda intocado (el poll del intento 2 no lo modifica)."""
+
     async def body():
         async with make_session_maker(fresh)() as session:
             shot_id, chapter_id = await _seed_approved_chapter_with_shot(session)
