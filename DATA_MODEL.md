@@ -73,8 +73,10 @@
 El LLM **propone** acontecimientos estructurados (dentro de la respuesta del
 capítulo — `chapter.schema.json` + `actions.schema.json`); el backend valida
 antes de materializar: resolución de nombres → FK (P2), rechazo parcial con
-log simple y descarte (P3), sin creación de entidades por el LLM (P9).
-Contrato formal: `backend/app/schemas/actions.schema.json`.
+log simple y descarte (P3), sin creación de entidades por el LLM (P9), formato
+de la convención VERBO_OBJETO y deduplicación de eventos idénticos, más
+warnings de coherencia evento↔capítulo (R6.2/DEC-062). Contrato formal:
+`backend/app/schemas/actions.schema.json`.
 
 ## 4. Los tres artefactos de estado [EXISTE]
 

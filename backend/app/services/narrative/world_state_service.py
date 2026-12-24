@@ -5,17 +5,23 @@ tipos; P2 referencia por nombre resuelta a FK al persistir; P3 rechazo parcial;
 P9 el LLM no crea entidades; P10 snapshot híbrido sin llamada LLM extra.
 DEC-052: el desarrollo VALIDA las propuestas (sin persistir nada); los
 eventos oficiales se materializan solo en approve_narrative, junto con el
-snapshot y el resumen rodante.
+snapshot y el resumen rodante. R6.2/DEC-062: validación semántica
+determinista — formato de la convención del type y deduplicación (rechazo),
+coherencia evento↔capítulo (warnings).
 """
 
 import logging
+import re
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.beat import beat_characters
 from app.models.chapter import Chapter
 from app.models.character import Character
 from app.models.event import Event
+from app.models.location import Location
+from app.models.scene import Scene
 from app.models.season import Season
 from app.repositories.character_repository import CharacterRepository
 from app.repositories.event_repository import EventRepository
@@ -26,6 +32,10 @@ from app.services.ai.base_ai import BaseAIProvider
 from app.core.logging import log_event
 
 logger = logging.getLogger(__name__)
+
+# R6.2/DEC-062: convención VERBO_OBJETO (DEC-025) — convención abierta, sin
+# enum cerrado; el check solo exige el formato, no un conjunto de tipos.
+EVENT_TYPE_PATTERN = re.compile(r"[A-Z]+(?:_[A-Z]+)*")
 
 
 class WorldStateService:
@@ -40,15 +50,50 @@ class WorldStateService:
     async def validate_proposals(
         self, chapter: Chapter, series_id: int, proposals: list[EventProposal]
     ) -> list[EventProposal]:
-        """Valida referencias y devuelve SOLO las propuestas válidas (DEC-052).
+        """Valida propuestas y devuelve SOLO las válidas (DEC-052).
 
-        Rechazo (simple, sin estructuras): si un personaje o ubicación
-        referenciados no existen en la serie (P9: el LLM no crea entidades),
-        se descarta esa propuesta con un log y el proceso continúa.
+        Niveles de validación (R6.2/DEC-062):
+        - formato del `type`: convención VERBO_OBJETO por regex (DEC-025,
+          convención abierta sin enum; D1: rechazo);
+        - duplicados exactos (type + description) en la misma llamada
+          (D2: rechazo, se conserva el primero);
+        - referencias a personajes/ubicación existentes (P2/P3, existente);
+        - coherencia con el contenido del capítulo (D3): personajes del evento
+          ausentes de los beats y location ajena a las escenas se registran
+          como warning SIN descartar la propuesta.
+
+        Cualquier rechazo es log simple + descarte (P3): el proceso continúa.
         """
         valid: list[EventProposal] = []
+        seen: set[tuple[str, str]] = set()
+        # Coherencia (D3): selects de COLUMNAS, no entidades — cargar los
+        # objetos Beat/Character poblaba colecciones del identity map y, con
+        # expire_on_commit=False, el selectin posterior no refresca
+        # colecciones ya cargadas (staleness tipo DEC-019).
+        scene_locations = set(
+            await self.db.scalars(
+                select(Location.name)
+                .join(Scene, Scene.location_id == Location.id)
+                .where(Scene.chapter_id == chapter.id)
+            )
+        )
+        beat_character_names = set(
+            await self.db.scalars(
+                select(Character.name)
+                .join(beat_characters, beat_characters.c.character_id == Character.id)
+                .join(Scene, beat_characters.c.beat_id == Scene.id)
+                .where(Scene.chapter_id == chapter.id)
+            )
+        )
         for proposal in proposals:
             reasons: list[str] = []
+            if not EVENT_TYPE_PATTERN.fullmatch(proposal.type):
+                reasons.append(
+                    f"type fuera de la convención VERBO_OBJETO: '{proposal.type}'"
+                )
+            key = (proposal.type, proposal.description)
+            if key in seen:
+                reasons.append("evento duplicado (type + description idénticos)")
             for name in proposal.characters:
                 if await self.character_repo.find_by_name(series_id, name) is None:
                     reasons.append(f"character inexistente: '{name}'")
@@ -67,6 +112,29 @@ class WorldStateService:
                     chapter_id=chapter.id,
                 )
                 continue
+            seen.add(key)
+            # D3: coherencia con el contenido del capítulo (avisa, no descarta).
+            missing_in_beats = [
+                name for name in proposal.characters if name not in beat_character_names
+            ]
+            if missing_in_beats:
+                log_event(
+                    "coherence.warning",
+                    level=logging.WARNING,
+                    kind="event.characters_not_in_beats",
+                    proposed_name=proposal.type,
+                    detail=f"personajes ausentes de los beats: {missing_in_beats}",
+                    chapter_id=chapter.id,
+                )
+            if proposal.location is not None and proposal.location not in scene_locations:
+                log_event(
+                    "coherence.warning",
+                    level=logging.WARNING,
+                    kind="event.location_not_in_scenes",
+                    proposed_name=proposal.type,
+                    detail=f"ubicación del evento ajena a las escenas: '{proposal.location}'",
+                    chapter_id=chapter.id,
+                )
             valid.append(proposal)
         return valid
 

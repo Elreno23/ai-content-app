@@ -211,9 +211,12 @@ approve_narrative (el estado oficial no se anticipa).
 
 R6.2 — La validación tiene dos niveles: **estructural** (schema: campos, tipos,
 longitudes — `chapter.schema.json` [EXISTE]) y **semántica de dominio**
-(referencias existentes [EXISTE]; taxonomía de tipos: convención abierta
-VERBO_OBJETO sin enum cerrado [EXISTE, DEC-025]; coherencia semántica con el
-estado del mundo [PENDIENTE]).
+[EXISTE, DEC-062]: referencias existentes [EXISTE]; formato de la convención
+VERBO_OBJETO y deduplicación de eventos idénticos (rechazo); coherencia
+evento↔capítulo (personajes ausentes de los beats, location ajena a las
+escenas: warning); la contradicción semántica profunda queda en revisión
+humana — detectarla con la convención abierta exigiría un diccionario curado
+de tipos (mini-lista cerrada, descartada).
 
 R6.3 — Propuesta con referencias inexistentes: se descarta con un log simple y el
 proceso continúa con las válidas [EXISTE, DEC-052] — sin registros persistentes de

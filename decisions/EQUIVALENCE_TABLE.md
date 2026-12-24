@@ -92,8 +92,8 @@ cuando exista un paquete de trabajo aprobado.
 | 14.3 | DEC-037 | Estados de Generation y visual_status | Aprobada |
 | 14.4 | DEC-038 | Coherencia modelo↔migraciones | Implícita |
 
-El siguiente identificador disponible es **DEC-062** (log vigente:
-DEC-001..061).
+El siguiente identificador disponible es **DEC-063** (log vigente:
+DEC-001..062).
 
 ## Decisiones pendientes
 

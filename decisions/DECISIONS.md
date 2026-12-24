@@ -1655,3 +1655,45 @@ abortar. Los prompts de imagen pasan a recibir apariencias y ubicaciones
 reales cuando el LLM las declare. Pendiente de aceptación de producto: una
 generación real verificando que escenas nacen con ubicación y beats con
 personajes.
+
+
+---
+
+## DEC-062 R6.2: validación semántica determinista de eventos contra el estado del mundo [APROBADA — decisión del usuario (D1 rechazo, D2 rechazo, D3 warnings), implementada]
+
+**Decisión.** `WorldStateService.validate_proposals` añade tres checks
+deterministas (sin enum cerrado ni RAG — DEC-025 y sin necesidad: los eventos
+son filas consultables por FK):
+1. **Formato del `type`** (D1: rechazo): regex `^[A-Z]+(?:_[A-Z]+)*$` — la
+   convención VERBO_OBJETO de DEC-025 se hace comprobable sin congelar tipos.
+2. **Duplicados exactos** (D2: rechazo): mismo `type`+`description` en la
+   misma llamada; se conserva el primero.
+3. **Coherencia evento↔capítulo** (D3: warning sin descartar): personajes del
+   evento ausentes de los `beat_characters` del capítulo y `location` del
+   evento ajena a las escenas → `coherence.warning` (kinds
+   `event.characters_not_in_beats` / `event.location_not_in_scenes`).
+
+La contradicción semántica profunda (p. ej. muerte de un personaje que luego
+actúa) queda en revisión humana: detectarla con la convención abierta
+exigiría un diccionario curado de patrones semánticos — mini-lista cerrada
+encubierta, frágil (alternativa descartada/aplazada).
+
+**Implementación.** Los checks viven en `validate_proposals`, único punto
+usado por develop y por la revalidación de approve (DEC-052). Las consultas
+de coherencia son selects de COLUMNAS (nombres de personajes y ubicaciones),
+no entidades: cargar los objetos Beat/Character poblaba colecciones del
+identity map y, con `expire_on_commit=False`, el selectin posterior no
+refresca colecciones ya cargadas — verificado: `test_cascade_character_deletes_
+beat_links` fallaba de forma determinista (Juan seguía enlazado tras su
+delete) por staleness tipo DEC-019; con selects de columnas, el test vuelve
+a pasar.
+
+**Motivo.** R6.2 pendiente: el nivel semántico solo comprobaba existencia de
+referencias; los tres checks son deterministas, baratos y no convierten
+mejoras opcionales en requisitos.
+
+**Consecuencias.** Sin cambios de contratos/API/modelos; 4 tests nuevos
+(formato, duplicados, dos de warnings con caplog); suite 174/174. R6.2 pasa a
+[EXISTE]. El rechazo por formato puede perder propuestas con tipos raros
+(p. ej. minúsculas) — mitigación: el LLM reintenta en el siguiente capítulo y
+la convención está documentada en el prompt.

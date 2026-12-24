@@ -1,3 +1,5 @@
+import logging
+
 import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -14,8 +16,10 @@ from app.repositories.character_repository import CharacterRepository
 from app.repositories.event_repository import EventRepository
 from app.repositories.location_repository import LocationRepository
 from app.repositories.relationship_repository import RelationshipRepository
+from app.repositories.beat_repository import BeatRepository
+from app.repositories.scene_repository import SceneRepository
 from app.repositories.world_state_repository import WorldStateRepository
-from app.schemas.parsers.chapter_parser import ChapterOutput
+from app.schemas.parsers.chapter_parser import ChapterOutput, EventProposal
 from app.services.narrative.chapter_service import ChapterService
 from app.services.narrative.context_builder import ContextBuilder
 from app.services.narrative.world_state_service import WorldStateService
@@ -191,6 +195,110 @@ def test_validate_proposals_location_rejection(fresh):
             valid = await service.validate_proposals(chapter, season.series_id, structure.events)
             assert len(valid) == 2
             assert all(p.location != "CocinaInexistente" for p in valid)
+
+
+def test_validate_proposals_rejects_type_out_of_convention(fresh):
+    """R6.2/DEC-062 (D1): type fuera de la convención VERBO_OBJETO -> rechazo."""
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            chapter_id, season_id = await _seed_full_world(session)
+            chapter = await session.get(Chapter, chapter_id)
+            season = await session.get(Season, season_id)
+            service = WorldStateService(session, FakeProvider())
+            structure = structure_with_events()
+            structure.events[0].type = "Character_Arrives"  # minúsculas: fuera de convención
+            valid = await service.validate_proposals(chapter, season.series_id, structure.events)
+            # el 3er evento ya caía por referencia inexistente; ahora cae el 1º por formato
+            assert [p.type for p in valid] == ["OFFER_MADE"]
+
+    run(body())
+
+
+def test_validate_proposals_rejects_duplicate_events(fresh):
+    """R6.2/DEC-062 (D2): type+description idénticos -> el duplicado se rechaza
+    y el primero se conserva."""
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            chapter_id, season_id = await _seed_full_world(session)
+            chapter = await session.get(Chapter, chapter_id)
+            season = await session.get(Season, season_id)
+            service = WorldStateService(session, FakeProvider())
+            structure = structure_with_events()
+            duplicate = EventProposal(
+                type="CHARACTER_ARRIVES",
+                description="Andres llega a la casa de Juan con una maleta llena de papeles.",
+                characters=["Juan", "Andres"],
+                location="Sala",
+            )
+            valid = await service.validate_proposals(
+                chapter, season.series_id, structure.events + [duplicate]
+            )
+            # 3º rechazado por refs, duplicado rechazado: quedan 1º y 2º
+            assert len(valid) == 2
+            assert sum(1 for p in valid if p.type == "CHARACTER_ARRIVES") == 1
+
+    run(body())
+
+
+def test_coherence_warnings_without_rejection(fresh, caplog):
+    """R6.2/DEC-062 (D3): personajes del evento ausentes de los beats y
+    location ajena a las escenas -> warning, la propuesta sigue válida."""
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            chapter_id, season_id = await _seed_full_world(session)
+            chapter = await session.get(Chapter, chapter_id)
+            season = await session.get(Season, season_id)
+            service = WorldStateService(session, FakeProvider())
+            caplog.set_level(logging.WARNING, logger="app.ops")
+            valid = await service.validate_proposals(
+                chapter, season.series_id, structure_with_events().events[:2]
+            )
+            assert len(valid) == 2  # los warnings NO descartan
+        kinds = {r.kind for r in caplog.records if r.getMessage() == "coherence.warning"}
+        assert "event.characters_not_in_beats" in kinds
+        assert "event.location_not_in_scenes" in kinds
+
+    run(body())
+
+
+def test_coherence_warning_only_for_missing(fresh, caplog):
+    """R6.2/DEC-062 (D3): los personajes presentes en los beats y la location
+    de una escena no generan warning; solo lo que falta."""
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            chapter_id, season_id = await _seed_full_world(session)
+            chapter = await session.get(Chapter, chapter_id)
+            season = await session.get(Season, season_id)
+            scene = await SceneRepository(session).create(
+                chapter_id, 1, title=None, summary="Escena en la sala del test."
+            )
+            location = (
+                await session.scalars(select(Location).where(Location.name == "Sala"))
+            ).first()
+            scene.location_id = location.id
+            juan = (
+                await session.scalars(select(Character).where(Character.name == "Juan"))
+            ).first()
+            await BeatRepository(session).create(
+                scene.id, 1, "Juan cruza la sala del test.", characters=[juan]
+            )
+            await session.commit()
+            service = WorldStateService(session, FakeProvider())
+            proposal = EventProposal(
+                type="CHARACTER_ARRIVES",
+                description="Andres llega a la casa de Juan con una maleta llena de papeles.",
+                characters=["Juan", "Andres"],
+                location="Sala",
+            )
+            caplog.set_level(logging.WARNING, logger="app.ops")
+            valid = await service.validate_proposals(chapter, season.series_id, [proposal])
+            assert len(valid) == 1
+        warnings = [r for r in caplog.records if r.getMessage() == "coherence.warning"]
+        assert len(warnings) == 1
+        assert warnings[0].kind == "event.characters_not_in_beats"
+        assert "Andres" in warnings[0].detail and "Juan" not in warnings[0].detail
+
+    run(body())
 
 
 # ---------- snapshot + resumen rodante (solo al aprobar) ----------
