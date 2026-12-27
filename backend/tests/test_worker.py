@@ -13,6 +13,7 @@ from app.core.exceptions import NotFoundError
 from app.models.generation import Generation
 from app.repositories.generation_repository import GenerationRepository
 from app.services.narrative.generation_service import GenerationService
+from app.worker import process_pending
 
 from tests.test_h3_1_structure import (  # noqa: F401
     fresh,
@@ -26,8 +27,13 @@ from tests.test_h3_4_production import (  # noqa: F401
 )
 
 
-async def _create_generation(session, shot_id: int, status: str) -> Generation:
-    """Crea una generación vía repo y fija su estado (el default es 'queued')."""
+async def _create_generation(
+    session, shot_id: int, status: str, prompt_id: str | None = None
+) -> Generation:
+    """Crea una generación vía repo y fija su estado (el default es 'queued').
+
+    prompt_id opcional: en producción dispatch siempre lo persiste (la fila
+    nace tras el submit); los tests de historial necesitan uno real."""
     repo = GenerationRepository(session)
     generation = await repo.create(
         shot_id,
@@ -35,6 +41,7 @@ async def _create_generation(session, shot_id: int, status: str) -> Generation:
         "prompt de prueba",
         {"prompt": {"P": {"inputs": {"text": "prompt de prueba"}}}},
         {"seed": 1},
+        prompt_id=prompt_id,
     )
     generation.status = status
     return generation
@@ -215,5 +222,144 @@ def test_abandon_missing_generation_404(fresh):
             svc = GenerationService(session, FakeBridge())
             with pytest.raises(NotFoundError):
                 await svc.abandon_pending_generation(999999, "motivo")
+
+    run(body())
+
+
+# ---------- W-04: ciclo de procesamiento ----------
+
+
+def test_process_pending_claims_and_polls_queued(fresh):
+    """W-04: una 'queued' se reclama (CAS) y se pollea; sin history sigue
+    'rendering' (pendiente en ComfyUI)."""
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            shot_id, _ = await _seed_approved_chapter_with_shot(session)
+            gen = await _create_generation(
+                session, shot_id, "queued", prompt_id="11111111-2222-3333-4444-555555555555"
+            )
+            await session.commit()
+            gen_id, prompt_id = gen.id, gen.prompt_id
+        bridge = FakeBridge()
+        bridge.history_results[prompt_id] = None  # ComfyUI aún renderizando
+        async with make_session_maker(fresh)() as session:
+            counts = await process_pending(session, bridge, poll_abandon_seconds=3600)
+            assert counts == {
+                "candidates": 1,
+                "claimed": 1,
+                "polled": 1,
+                "abandoned": 0,
+                "skipped": 0,
+            }
+        async with make_session_maker(fresh)() as session:
+            gen_db = await GenerationRepository(session).get(gen_id)
+            assert gen_db.status == "rendering"
+
+    run(body())
+
+
+def test_process_pending_completes_rendering_with_history(fresh):
+    """W-04: una 'rendering' con history completo se re-pollea (sin claim)
+    y cierra 'done' con outputs descargados."""
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            shot_id, _ = await _seed_approved_chapter_with_shot(session)
+            gen = await _create_generation(
+                session, shot_id, "rendering", prompt_id="22222222-3333-4444-5555-666666666666"
+            )
+            await session.commit()
+            gen_id, prompt_id = gen.id, gen.prompt_id
+        bridge = FakeBridge()
+        bridge.history_results[prompt_id] = {
+            "status": {"status_str": "success", "completed": True},
+            "outputs": {
+                "87": {
+                    "images": [
+                        {"filename": "out.png", "subfolder": "", "type": "temp"}
+                    ]
+                }
+            },
+        }
+        async with make_session_maker(fresh)() as session:
+            counts = await process_pending(session, bridge, poll_abandon_seconds=3600)
+            assert counts == {
+                "candidates": 1,
+                "claimed": 0,
+                "polled": 1,
+                "abandoned": 0,
+                "skipped": 0,
+            }
+        async with make_session_maker(fresh)() as session:
+            gen_db = await GenerationRepository(session).get(gen_id)
+            assert gen_db.status == "done"
+            assert gen_db.outputs is not None
+
+    run(body())
+
+
+def test_process_pending_abandons_stale(fresh):
+    """W-04: una candidata más vieja que el umbral se abandona sin poll."""
+    async def body():
+        from datetime import datetime, timedelta, timezone
+
+        async with make_session_maker(fresh)() as session:
+            shot_id, _ = await _seed_approved_chapter_with_shot(session)
+            gen = await _create_generation(session, shot_id, "rendering")
+            gen.created_at = datetime.now(timezone.utc) - timedelta(seconds=3601)
+            await session.commit()
+            gen_id = gen.id
+        bridge = FakeBridge()  # history vacío: nada que poll
+        async with make_session_maker(fresh)() as session:
+            counts = await process_pending(session, bridge, poll_abandon_seconds=3600)
+            assert counts == {
+                "candidates": 1,
+                "claimed": 0,
+                "polled": 0,
+                "abandoned": 1,
+                "skipped": 0,
+            }
+        async with make_session_maker(fresh)() as session:
+            gen_db = await GenerationRepository(session).get(gen_id)
+            assert gen_db.status == "failed"
+            assert "3600s" in gen_db.error_detail
+
+    run(body())
+
+
+def test_process_pending_mixed_tick(fresh):
+    """W-04: un tick con las tres rutas a la vez (abandono de stale,
+    claim+poll de queued, re-poll de rendering) y contadores exactos."""
+    async def body():
+        from datetime import datetime, timedelta, timezone
+
+        async with make_session_maker(fresh)() as session:
+            shot_id, _ = await _seed_approved_chapter_with_shot(session)
+            stale = await _create_generation(session, shot_id, "rendering")
+            stale.created_at = datetime.now(timezone.utc) - timedelta(seconds=7200)
+            queued = await _create_generation(
+                session, shot_id, "queued", prompt_id="33333333-4444-5555-6666-777777777777"
+            )
+            rendering = await _create_generation(
+                session, shot_id, "rendering", prompt_id="44444444-5555-6666-7777-888888888888"
+            )
+            await session.commit()
+            stale_id, queued_id, rendering_id = stale.id, queued.id, rendering.id
+        bridge = FakeBridge()  # sin entradas: tanto queued como rendering siguen pendientes
+        async with make_session_maker(fresh)() as session:
+            counts = await process_pending(session, bridge, poll_abandon_seconds=3600)
+            assert counts == {
+                "candidates": 3,
+                "claimed": 1,
+                "polled": 2,
+                "abandoned": 1,
+                "skipped": 0,
+            }
+        async with make_session_maker(fresh)() as session:
+            statuses = {
+                g.id: g.status for g in (await session.scalars(select(Generation))).all()
+            }
+            assert statuses[stale_id] == "failed"
+            assert statuses[queued_id] == "rendering"  # claim + poll pendiente
+            assert statuses[rendering_id] == "rendering"  # re-poll sin history
 
     run(body())
