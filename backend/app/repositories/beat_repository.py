@@ -9,7 +9,6 @@ from app.models.character import Character
 
 class BaseBeatRepository(ABC):
     @abstractmethod
-    @abstractmethod
     async def create(
         self,
         scene_id: int,

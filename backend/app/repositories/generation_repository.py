@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.generation import Generation
@@ -25,6 +25,14 @@ class BaseGenerationRepository(ABC):
 
     @abstractmethod
     async def list_by_shot(self, shot_id: int) -> list[Generation]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def list_poll_candidates(self) -> list[Generation]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def claim_queued(self, generation_id: int) -> bool:
         raise NotImplementedError
 
     @abstractmethod
@@ -72,6 +80,34 @@ class GenerationRepository(BaseGenerationRepository):
                 .order_by(Generation.attempt_number)
             )
         ).all()
+
+    async def list_poll_candidates(self) -> list[Generation]:
+        """Generaciones que el worker debe atender (W-01, SPEC §8.3).
+
+        'queued': nunca polleadas. 'rendering': en curso o en recuperación
+        tras un reinicio (el scan las re-pollea para descargar o abandonar).
+        Estados terminales excluidos. Orden por id: determinista y estable
+        entre ciclos. El filtro usa el índice de `status`.
+        """
+        return (
+            await self.db.scalars(
+                select(Generation)
+                .where(Generation.status.in_(("queued", "rendering")))
+                .order_by(Generation.id)
+            )
+        ).all()
+
+    async def claim_queued(self, generation_id: int) -> bool:
+        """Reclamación atómica (W-02, CAS): marca 'rendering' solo si la
+        generación sigue 'queued'. rowcount 1 = reclamada por este worker;
+        0 = otro proceso se la llevó (o ya no es reclamable). Las 'rendering'
+        no se reclaman aquí: las atiende el scan de recuperación."""
+        result = await self.db.execute(
+            update(Generation)
+            .where(Generation.id == generation_id, Generation.status == "queued")
+            .values(status="rendering")
+        )
+        return result.rowcount > 0
 
     async def next_attempt_number(self, shot_id: int) -> int:
         current = await self.db.scalar(
