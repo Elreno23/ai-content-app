@@ -154,6 +154,31 @@ class GenerationService:
             op.add(status=generation.status)
             return generation
 
+    async def abandon_pending_generation(self, generation_id: int, reason: str) -> Generation:
+        """W-03: cierra una generación pendiente estancada como 'failed'.
+
+        Política de abandono (SPEC §8.3): si una generación 'queued'/'rendering'
+        supera poll_abandon_seconds sin terminar, el worker la cierra aquí con
+        el motivo. Idempotente ante solape de workers: una generación ya
+        cerrada (done/failed/rejected/approved) queda intacta (no-op).
+        """
+        with log_op("generation.abandon", generation_id=generation_id) as op:
+            generation = await self.generation_repo.get(generation_id)
+            if generation is None:
+                raise NotFoundError(f"La generación {generation_id} no existe.")
+            if generation.status not in ("queued", "rendering"):
+                op.add(status=generation.status, outcome="no-op")
+                return generation
+            from_state = generation.status
+            generation.status = "failed"
+            generation.error_detail = reason[:500]
+            generation.finished_at = datetime.now(timezone.utc)
+            state_change("generation", generation.id, from_state, generation.status)
+            await self.db.commit()
+            tx_commit("generation", generation.id, "generation.abandon")
+            op.add(status=generation.status)
+            return generation
+
     async def _refresh_chapter_visual_status(self, shot_id: int) -> None:
         """visual_complete cuando TODOS los shots del capítulo tienen una
         generación aprobada."""

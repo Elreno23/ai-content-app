@@ -48,8 +48,12 @@ class Settings(BaseSettings):
     comfy_history_timeout: int = 30
     comfy_output_timeout: int = 120
 
-    # --- worker (contemplado, sin implementar aún) ---
+    # --- worker (SPEC §8.3, W-03) ---
     poll_interval_seconds: int = 30
+    # Umbral de abandono (W-03): una generación 'queued'/'rendering' más vieja
+    # que esto la cierra el worker como 'failed' (p. ej. ComfyUI reiniciado
+    # sin completar el prompt; history deja de existir con el pod).
+    poll_abandon_seconds: int = 3600
 
     # --- observabilidad ---
     log_format: str = "json"

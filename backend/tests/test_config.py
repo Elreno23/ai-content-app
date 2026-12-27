@@ -39,6 +39,7 @@ def test_defaults_match_current_constants(monkeypatch):
     assert s.gen_temperature == 0.7
     assert s.comfy_base_url == "http://127.0.0.1:8188"
     assert s.poll_interval_seconds == 30
+    assert s.poll_abandon_seconds == 3600  # W-03: umbral de abandono del worker
     assert s.log_format == "json"
     assert s.log_level == "INFO"
     # ComfyUI remoto (DEC-056): defaults = literales que estaban en el bridge
