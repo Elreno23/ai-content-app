@@ -1,11 +1,14 @@
-"""Ciclo de procesamiento del worker de ComfyUI (SPEC §8.3, W-04).
+"""Ciclo de procesamiento del worker de ComfyUI (SPEC §8.3, W-04/W-05).
 
 `process_pending` es un tick del worker: une el listado de candidatas
 (W-01), la reclamación atómica CAS (W-02) y la política de abandono (W-03)
 sobre el polling ya existente (`GenerationService.poll_generation`).
 
-Sin gestión de errores propia (W-05): una excepción de transporte aborta el
-tick. El entrypoint de proceso independiente llega con W-06.
+Resiliencia (W-05): los errores transitorios de comunicación con ComfyUI
+durante el polling se registran, se contabilizan y no abortan el tick; la
+candidata queda en `rendering` para reintentarse en el siguiente ciclo. Los
+errores de PostgreSQL y los no transitorios se propagan. El entrypoint de
+proceso independiente llega con W-06.
 """
 
 import logging
@@ -13,7 +16,12 @@ from datetime import datetime, timezone
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.logging import log_op
+from app.core.exceptions import (
+    ComfyUIConnectionError,
+    ComfyUIResponseError,
+    ComfyUITimeoutError,
+)
+from app.core.logging import log_event, log_op
 from app.repositories.generation_repository import GenerationRepository
 from app.services.narrative.generation_service import GenerationService
 
@@ -35,8 +43,13 @@ async def process_pending(
     - 'queued': reclamación CAS (W-02); si otro proceso se la llevó, la salta;
     - 'rendering': re-poll directo (recuperación: descarga si ya terminó).
 
+    Errores transitorios de ComfyUI durante el polling (W-05) se registran
+    como `worker.poll_error`, se contabilizan en `errors` y la candidata
+    permanece `rendering` sin abortar el tick. Los errores de PostgreSQL y
+    los no transitorios se propagan.
+
     Devuelve un resumen de contadores (candidates/claimed/polled/abandoned/
-    skipped) para el log del tick.
+    skipped/errors) para el log del tick.
     """
     with log_op("worker.process_pending", level=logging.INFO) as op:
         candidates = await GenerationRepository(session).list_poll_candidates()
@@ -46,6 +59,7 @@ async def process_pending(
             "polled": 0,
             "abandoned": 0,
             "skipped": 0,
+            "errors": 0,
         }
         if not candidates:
             op.add(**result)
@@ -68,7 +82,18 @@ async def process_pending(
                     result["skipped"] += 1
                     continue
                 result["claimed"] += 1
-            await service.poll_generation(generation.id)
+            try:
+                await service.poll_generation(generation.id)
+            except (ComfyUIConnectionError, ComfyUITimeoutError, ComfyUIResponseError) as exc:
+                result["errors"] += 1
+                log_event(
+                    "worker.poll_error",
+                    level=logging.WARNING,
+                    generation_id=generation.id,
+                    error=type(exc).__name__,
+                    error_msg=str(exc)[:200],
+                )
+                continue
             result["polled"] += 1
         op.add(**result)
         return result

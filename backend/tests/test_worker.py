@@ -1,15 +1,26 @@
 """Tests del worker de ComfyUI (SPEC §8.3, ROADMAP §1).
 
 W-01: listado de candidatas de polling (consulta en el repositorio).
-Los bloques W-02 (claim CAS), W-03 (abandono), W-04 (ciclo) y W-05
-(resiliencia) añadirán aquí sus escenarios.
+W-02: reclamación atómica CAS.
+W-03: abandono de generaciones estancadas.
+W-04: ciclo de procesamiento (process_pending).
+W-05: resiliencia ante errores transitorios de ComfyUI y propagación del resto.
 """
 
 
+import logging
+
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import (
+    ComfyUIConnectionError,
+    ComfyUIResponseError,
+    ComfyUITimeoutError,
+    ComfyUIWorkflowError,
+    NotFoundError,
+)
 from app.models.generation import Generation
 from app.repositories.generation_repository import GenerationRepository
 from app.services.narrative.generation_service import GenerationService
@@ -25,6 +36,27 @@ from tests.test_h3_4_production import (  # noqa: F401
     FakeBridge,
     _seed_approved_chapter_with_shot,
 )
+
+
+class FlakyBridge(FakeBridge):
+    """FakeBridge que lanza excepciones configuradas por prompt/archivo."""
+
+    def __init__(self, history_errors=None, output_errors=None):
+        super().__init__()
+        self.history_errors = dict(history_errors or {})
+        self.output_errors = dict(output_errors or {})
+
+    async def get_history(self, prompt_id):
+        error = self.history_errors.get(prompt_id)
+        if error is not None:
+            raise error
+        return await super().get_history(prompt_id)
+
+    async def get_output(self, filename, subfolder="", folder_type="temp"):
+        error = self.output_errors.get(filename)
+        if error is not None:
+            raise error
+        return await super().get_output(filename, subfolder, folder_type)
 
 
 async def _create_generation(
@@ -250,6 +282,7 @@ def test_process_pending_claims_and_polls_queued(fresh):
                 "polled": 1,
                 "abandoned": 0,
                 "skipped": 0,
+                "errors": 0,
             }
         async with make_session_maker(fresh)() as session:
             gen_db = await GenerationRepository(session).get(gen_id)
@@ -288,6 +321,7 @@ def test_process_pending_completes_rendering_with_history(fresh):
                 "polled": 1,
                 "abandoned": 0,
                 "skipped": 0,
+                "errors": 0,
             }
         async with make_session_maker(fresh)() as session:
             gen_db = await GenerationRepository(session).get(gen_id)
@@ -317,6 +351,7 @@ def test_process_pending_abandons_stale(fresh):
                 "polled": 0,
                 "abandoned": 1,
                 "skipped": 0,
+                "errors": 0,
             }
         async with make_session_maker(fresh)() as session:
             gen_db = await GenerationRepository(session).get(gen_id)
@@ -353,6 +388,7 @@ def test_process_pending_mixed_tick(fresh):
                 "polled": 2,
                 "abandoned": 1,
                 "skipped": 0,
+                "errors": 0,
             }
         async with make_session_maker(fresh)() as session:
             statuses = {
@@ -363,3 +399,241 @@ def test_process_pending_mixed_tick(fresh):
             assert statuses[rendering_id] == "rendering"  # re-poll sin history
 
     run(body())
+
+
+# ---------- W-05: resiliencia y gestión de errores ----------
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ComfyUIConnectionError("ComfyUI no responde"),
+        ComfyUITimeoutError("timeout consultando el historial"),
+        ComfyUIResponseError("ComfyUI devolvió status 502"),
+    ],
+    ids=["connection", "timeout", "response"],
+)
+def test_process_pending_isolates_transient_history_error(fresh, caplog, error):
+    """W-05: error transitorio de get_history -> se registra y contabiliza,
+    no aborta el tick y la generación sigue 'rendering' (no 'failed')."""
+    caplog.set_level(logging.WARNING, logger="app.ops")
+
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            shot_id, _ = await _seed_approved_chapter_with_shot(session)
+            gen = await _create_generation(
+                session, shot_id, "rendering", prompt_id="55555555-6666-7777-8888-999999999999"
+            )
+            await session.commit()
+            gen_id, prompt_id = gen.id, gen.prompt_id
+        bridge = FlakyBridge(history_errors={prompt_id: error})
+        async with make_session_maker(fresh)() as session:
+            counts = await process_pending(session, bridge, poll_abandon_seconds=3600)
+            assert counts == {
+                "candidates": 1,
+                "claimed": 0,
+                "polled": 0,
+                "abandoned": 0,
+                "skipped": 0,
+                "errors": 1,
+            }
+        async with make_session_maker(fresh)() as session:
+            gen_db = await GenerationRepository(session).get(gen_id)
+            assert gen_db.status == "rendering"
+        return gen_id
+
+    gen_id = run(body())
+    records = [r for r in caplog.records if r.getMessage() == "worker.poll_error"]
+    assert len(records) == 1
+    record = records[0]
+    assert record.levelname == "WARNING"
+    assert record.generation_id == gen_id
+    assert record.error == type(error).__name__
+    assert record.error_msg == str(error)[:200]
+
+
+def test_process_pending_claimed_queued_error_then_recovers_next_tick(fresh):
+    """W-05: queued reclamada + error transitorio -> rendering; el siguiente
+    tick la re-pollea sin reclamar y la completa."""
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            shot_id, _ = await _seed_approved_chapter_with_shot(session)
+            gen = await _create_generation(
+                session, shot_id, "queued", prompt_id="66666666-7777-8888-9999-aaaaaaaaaaaa"
+            )
+            await session.commit()
+            gen_id, prompt_id = gen.id, gen.prompt_id
+        bridge = FlakyBridge(history_errors={prompt_id: ComfyUITimeoutError("timeout")})
+        async with make_session_maker(fresh)() as session:
+            first = await process_pending(session, bridge, poll_abandon_seconds=3600)
+            assert first == {
+                "candidates": 1,
+                "claimed": 1,
+                "polled": 0,
+                "abandoned": 0,
+                "skipped": 0,
+                "errors": 1,
+            }
+        async with make_session_maker(fresh)() as session:
+            gen_db = await GenerationRepository(session).get(gen_id)
+            assert gen_db.status == "rendering"
+        bridge.history_errors.clear()
+        bridge.history_results[prompt_id] = {"completed": True}
+        async with make_session_maker(fresh)() as session:
+            second = await process_pending(session, bridge, poll_abandon_seconds=3600)
+            assert second == {
+                "candidates": 1,
+                "claimed": 0,
+                "polled": 1,
+                "abandoned": 0,
+                "skipped": 0,
+                "errors": 0,
+            }
+        async with make_session_maker(fresh)() as session:
+            gen_db = await GenerationRepository(session).get(gen_id)
+            assert gen_db.status == "done"
+            assert gen_db.outputs is not None
+
+    run(body())
+
+
+def test_process_pending_continues_after_transient_error(fresh):
+    """W-05: dos candidatas en el tick; la primera falla por error transitorio
+    y la segunda se reclama y procesa igualmente."""
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            shot_id, _ = await _seed_approved_chapter_with_shot(session)
+            failing = await _create_generation(
+                session, shot_id, "rendering", prompt_id="77777777-8888-9999-aaaa-bbbbbbbbbbbb"
+            )
+            healthy = await _create_generation(
+                session, shot_id, "queued", prompt_id="88888888-9999-aaaa-bbbb-cccccccccccc"
+            )
+            await session.commit()
+            failing_id, healthy_id = failing.id, healthy.id
+            failing_prompt, healthy_prompt = failing.prompt_id, healthy.prompt_id
+        bridge = FlakyBridge(
+            history_errors={failing_prompt: ComfyUIConnectionError("ComfyUI caído")}
+        )
+        bridge.history_results[healthy_prompt] = {"completed": True}
+        async with make_session_maker(fresh)() as session:
+            counts = await process_pending(session, bridge, poll_abandon_seconds=3600)
+            assert counts == {
+                "candidates": 2,
+                "claimed": 1,
+                "polled": 1,
+                "abandoned": 0,
+                "skipped": 0,
+                "errors": 1,
+            }
+        async with make_session_maker(fresh)() as session:
+            repo = GenerationRepository(session)
+            assert (await repo.get(failing_id)).status == "rendering"
+            assert (await repo.get(healthy_id)).status == "done"
+
+    run(body())
+
+
+def test_process_pending_isolates_transient_output_error(fresh):
+    """W-05: error transitorio durante get_output() -> se contabiliza y la
+    generación permanece 'rendering' (el commit previo del poll ya persistió)."""
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            shot_id, _ = await _seed_approved_chapter_with_shot(session)
+            gen = await _create_generation(
+                session, shot_id, "rendering", prompt_id="99999999-aaaa-bbbb-cccc-dddddddddddd"
+            )
+            await session.commit()
+            gen_id, prompt_id = gen.id, gen.prompt_id
+        bridge = FlakyBridge(
+            output_errors={
+                f"{prompt_id[:8]}.png": ComfyUIConnectionError("descarga interrumpida")
+            }
+        )
+        bridge.history_results[prompt_id] = {"completed": True}
+        async with make_session_maker(fresh)() as session:
+            counts = await process_pending(session, bridge, poll_abandon_seconds=3600)
+            assert counts == {
+                "candidates": 1,
+                "claimed": 0,
+                "polled": 0,
+                "abandoned": 0,
+                "skipped": 0,
+                "errors": 1,
+            }
+        async with make_session_maker(fresh)() as session:
+            gen_db = await GenerationRepository(session).get(gen_id)
+            assert gen_db.status == "rendering"
+
+    run(body())
+
+
+def test_process_pending_propagates_postgres_error_on_listing(fresh, monkeypatch):
+    """W-05: un error de PostgreSQL en el listado se propaga fuera del tick."""
+
+    async def failing_list(self):
+        raise OperationalError("SELECT ...", {}, Exception("db down"))
+
+    monkeypatch.setattr(GenerationRepository, "list_poll_candidates", failing_list)
+
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            with pytest.raises(OperationalError):
+                await process_pending(session, FakeBridge(), poll_abandon_seconds=3600)
+
+    run(body())
+
+
+def test_process_pending_propagates_postgres_error_during_poll(fresh, monkeypatch):
+    """W-05: un error de PostgreSQL durante el polling no se confunde con un
+    error transitorio de ComfyUI y se propaga fuera del tick."""
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            shot_id, _ = await _seed_approved_chapter_with_shot(session)
+            await _create_generation(
+                session, shot_id, "rendering", prompt_id="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+            )
+            await session.commit()
+
+        async def failing_poll(self, generation_id):
+            raise OperationalError("UPDATE ...", {}, Exception("db down"))
+
+        monkeypatch.setattr(GenerationService, "poll_generation", failing_poll)
+        async with make_session_maker(fresh)() as session:
+            with pytest.raises(OperationalError):
+                await process_pending(session, FakeBridge(), poll_abandon_seconds=3600)
+
+    run(body())
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ComfyUIWorkflowError("workflow inválido"),
+        RuntimeError("error de programación"),
+    ],
+    ids=["workflow", "runtime"],
+)
+def test_process_pending_propagates_non_transient_errors(fresh, error):
+    """W-05: ComfyUIWorkflowError y errores no previstos no se capturan."""
+    async def body():
+        async with make_session_maker(fresh)() as session:
+            shot_id, _ = await _seed_approved_chapter_with_shot(session)
+            gen = await _create_generation(
+                session, shot_id, "rendering", prompt_id="bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
+            )
+            await session.commit()
+            prompt_id = gen.prompt_id
+        bridge = FlakyBridge(history_errors={prompt_id: error})
+        async with make_session_maker(fresh)() as session:
+            with pytest.raises(type(error)):
+                await process_pending(session, bridge, poll_abandon_seconds=3600)
+
+    run(body())
+
+
+def test_engine_enables_pool_pre_ping():
+    """W-05: el engine async de la app configura pool_pre_ping=True."""
+    from app.db import connection
+
+    assert connection.async_engine.pool._pre_ping is True
